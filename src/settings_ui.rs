@@ -334,7 +334,7 @@ pub fn render_test(path: &str) {
     let scale = 1.0;
     let w = WIDTH as i32;
     let h = layout(scale).height.round() as i32;
-    let mut ui = Ui { hwnd: null_mut(), scale, w, h, buf: vec![0u8; (w * h * 4) as usize], fonts: load_fonts(), listening: Some(2), message: tx("Shortcut for \"{}\" removed.", "\"{}\" kısayolu kaldırıldı.").replace("{}", settings::label("save")) };
+    let mut ui = Ui { hwnd: null_mut(), scale, w, h, buf: vec![0u8; (w * h * 4) as usize], fonts: load_fonts(), listening: Some(2), message: String::new() };
     ui.render();
     let img = capture::Image { w, h, data: ui.buf.clone() };
     let _ = crate::output::save_png(&img, std::path::Path::new(path));

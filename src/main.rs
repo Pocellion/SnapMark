@@ -175,6 +175,15 @@ fn main() {
     if args.len() >= 2 && (args[1] == "--capture" || args[1] == "--monitors") {
         std::process::exit(cli(&args[1..]));
     }
+    if args.len() >= 4 && args[1] == "--demo" {
+        // Development: regenerate the README screenshots from a sample background.
+        lang::init("auto");
+        if let Err(e) = overlay::demo(&args[2], &args[3], &Settings::default()) {
+            eprintln!("error: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if args.len() >= 3 && args[1] == "--settings-test" {
         lang::init("auto");
         settings_ui::render_test(&args[2]);

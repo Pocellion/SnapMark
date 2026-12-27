@@ -3,6 +3,12 @@
 A small screenshot and annotation tool for Windows that runs entirely on your machine. One exe, no
 installer, no network access.
 
+![The SnapMark capture screen: a selected region with a rectangle, numbered stamps, an arrow, text and a highlight, and the toolbar below it](docs/overlay.png)
+
+Press `PrtSc`, drag a region, mark it up, press `C`. The result is on your clipboard:
+
+![The annotated region as it is copied to the clipboard](docs/result.png)
+
 The interface is available in English and Turkish. It follows the Windows display language, and you
 can switch it from the tray menu under **Language / Dil**.
 
@@ -34,6 +40,8 @@ In the text tool, `Enter` finishes the text and `Shift+Enter` starts a new line.
 
 These are the defaults. Every shortcut except `Esc`, `Enter`, the arrow keys and the mouse wheel can
 be changed in the **Shortcuts...** window from the tray menu: click a box and press the new key.
+
+<img src="docs/shortcuts.png" alt="The Shortcuts window, listing every shortcut with a box to change it" width="380">
 
 The toolbar sits below or above the selection. When it fits in neither place (full screen), it moves
 to the top centre of the monitor. Drag it by the grip on its left end to put it anywhere.
@@ -109,6 +117,15 @@ Development tests, which draw to a PNG without opening a window:
 ```powershell
 snapmark.exe --render-test frame.png out.png
 snapmark.exe --settings-test settings.png
+```
+
+The screenshots in this README are generated the same way, over a sample background instead of the
+real screen:
+
+```powershell
+$env:SNAPMARK_LANG = "en"
+snapmark.exe --demo docs\demo-base.png docs
+snapmark.exe --settings-test docs\shortcuts.png
 ```
 
 ## Notes

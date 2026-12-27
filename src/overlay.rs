@@ -167,8 +167,7 @@ fn build(full: bool, s: &Settings) -> Option<(Box<Overlay>, Rect)> {
         log("capture failed");
         return None;
     };
-    let dimmed: Vec<u8> = base.data.iter().map(|&c| (c as u16 * 115 / 255) as u8).collect();
-    let frame = dimmed.clone();
+    let (cx, cy) = capture::cursor_pos();
     let monitors: Vec<Monitor> = all
         .into_iter()
         .map(|mut m| {
@@ -177,8 +176,15 @@ fn build(full: bool, s: &Settings) -> Option<(Box<Overlay>, Rect)> {
             m
         })
         .collect();
+    Some((assemble(base, monitors, (cx - area.x, cy - area.y), full, s), area))
+}
 
-    let overlay = Box::new(Overlay {
+/// Builds the overlay state for a base image. `monitors` are in window coordinates.
+fn assemble(base: Image, monitors: Vec<Monitor>, anchor: (i32, i32), full: bool, s: &Settings) -> Box<Overlay> {
+    let area = Rect { x: 0, y: 0, w: base.w, h: base.h };
+    let dimmed: Vec<u8> = base.data.iter().map(|&c| (c as u16 * 115 / 255) as u8).collect();
+    let frame = dimmed.clone();
+    Box::new(Overlay {
         hwnd: null_mut(),
         w: area.w,
         h: area.h,
@@ -201,10 +207,7 @@ fn build(full: bool, s: &Settings) -> Option<(Box<Overlay>, Rect)> {
         hover: None,
         hint_until: None,
         bar_pos: None,
-        bar_anchor: {
-            let (cx, cy) = capture::cursor_pos();
-            (cx - area.x, cy - area.y)
-        },
+        bar_anchor: anchor,
         binds: settings::BINDINGS
             .iter()
             .filter(|b| !b.2)
@@ -214,8 +217,50 @@ fn build(full: bool, s: &Settings) -> Option<(Box<Overlay>, Rect)> {
         auto_save: s.auto_save,
         save_dir: s.save_dir(),
         closing: false,
-    });
-    Some((overlay, area))
+    })
+}
+
+/// Produces the README screenshots: loads a sample background PNG instead of capturing the
+/// screen, annotates it and writes `overlay.png` (the capture screen) and `result.png` (the
+/// output image) into `out_dir`. The annotation coordinates match docs/demo-base.png.
+pub fn demo(base_path: &str, out_dir: &str, s: &Settings) -> Result<(), String> {
+    let file = std::fs::File::open(base_path).map_err(|e| e.to_string())?;
+    let mut reader = png::Decoder::new(std::io::BufReader::new(file)).read_info().map_err(|e| e.to_string())?;
+    let size = reader.output_buffer_size().ok_or("image too large")?;
+    let mut buf = vec![0u8; size];
+    let info = reader.next_frame(&mut buf).map_err(|e| e.to_string())?;
+    if info.color_type != png::ColorType::Rgba || info.bit_depth != png::BitDepth::Eight {
+        return Err("the background must be an 8-bit RGBA PNG".into());
+    }
+    buf.truncate(info.buffer_size());
+    for px in buf.chunks_exact_mut(4) {
+        px.swap(0, 2);
+        px[3] = 255;
+    }
+    let base = Image { w: info.width as i32, h: info.height as i32, data: buf };
+    let monitors = vec![Monitor { rect: Rect { x: 0, y: 0, w: base.w, h: base.h }, dpi: 96, primary: true }];
+    let mut o = assemble(base, monitors, (640, 300), false, s);
+
+    let [red, yellow, _, blue, ..] = PALETTE;
+    let sel = Rect { x: 216, y: 52, w: 1056, h: 520 };
+    o.sel = Some(sel);
+    o.shapes = vec![
+        Shape::Marker { pts: vec![(852.0, 374.0), (1244.0, 374.0)], color: yellow, width: 32.0 },
+        Shape::Rect { a: (928.0, 120.0), b: (1256.0, 220.0), color: red, width: 3.0 },
+        Shape::Number { x: 928.0, y: 120.0, n: 1, color: red, r: 13.5 },
+        Shape::Number { x: 1040.0, y: 62.0, n: 2, color: red, r: 13.5 },
+        Shape::Arrow { a: (660.0, 300.0), b: (548.0, 330.0), color: blue, width: 4.0 },
+        Shape::Number { x: 674.0, y: 296.0, n: 3, color: blue, r: 13.5 },
+        Shape::Text { x: 696.0, y: 281.0, text: "Peak day".into(), color: blue, size: 22.0 },
+    ];
+    o.color = red;
+    o.tool = Tool::Number;
+    o.hover = Some(Btn::Copy);
+    o.mouse = (1230, 600);
+    o.render();
+    let dir = std::path::Path::new(out_dir);
+    output::save_png(&Image { w: o.w, h: o.h, data: o.frame.clone() }, &dir.join("overlay.png"))?;
+    output::save_png(&o.compose(sel, false), &dir.join("result.png"))
 }
 
 /// Development test: without opening a window, draws a frame with a sample selection and one
