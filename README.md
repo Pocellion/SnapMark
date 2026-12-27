@@ -118,3 +118,7 @@ snapmark.exe --settings-test settings.png
 - The app is per-monitor DPI aware; captures are 1:1 pixels on monitors with different scaling.
 - The exe is unsigned, so SmartScreen warns the first time it runs on another computer
   ("More info" → "Run anyway").
+
+## License
+
+[MIT](LICENSE)
