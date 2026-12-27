@@ -126,3 +126,20 @@ pub fn copy_text(owner: HWND, text: &str) -> bool {
         ok
     }
 }
+
+/// Kayıt klasöründe "SnapMark_YYYY-AA-GG_SS-DD-SS.png" biçiminde, çakışmayan bir dosya yolu üretir.
+pub fn timestamped_path(dir: &Path) -> std::path::PathBuf {
+    let t = unsafe {
+        let mut t = std::mem::zeroed();
+        windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut t);
+        t
+    };
+    let stem = format!("SnapMark_{:04}-{:02}-{:02}_{:02}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    let mut path = dir.join(format!("{stem}.png"));
+    let mut n = 2;
+    while path.exists() {
+        path = dir.join(format!("{stem}_{n}.png"));
+        n += 1;
+    }
+    path
+}
