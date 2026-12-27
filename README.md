@@ -1,106 +1,120 @@
 # SnapMark
 
-Windows için küçük, tamamen yerel çalışan ekran görüntüsü ve işaretleme aracı. Tek exe, kurulum yok,
-ağ bağlantısı yok.
+A small screenshot and annotation tool for Windows that runs entirely on your machine. One exe, no
+installer, no network access.
 
-## İndirme
+The interface is available in English and Turkish. It follows the Windows display language, and you
+can switch it from the tray menu under **Language / Dil**.
 
-Hazır exe için [Releases](../../releases/latest) sayfasından `SnapMark.exe` dosyasını indirin.
-Kurulum gerekmez; dosyayı istediğiniz klasöre koyup çalıştırın.
+## Download
 
-## Kullanım
+Get `SnapMark.exe` from the [Releases](../../releases/latest) page. There is nothing to install:
+put the file in any folder and run it.
 
-`SnapMark.exe` çalıştırılınca sistem tepsisine yerleşir.
+## Usage
 
-| Kısayol | İş |
+Run `SnapMark.exe` and it sits in the system tray.
+
+| Shortcut | Action |
 |---|---|
-| `PrtSc` | Ekranı dondurur, bölge seçimi açar |
-| `Ctrl+PrtSc` | Yakalama alanının tamamını seçili açar |
-| `C` / `Enter` | Panoya kopyala (ayar açıksa klasöre de kaydeder) |
-| `Ctrl+S` | PNG olarak kaydet |
-| `Ctrl+Shift+C` | Kaydet ve dosya yolunu panoya kopyala |
-| `Ctrl+Z` / `Ctrl+Y` | Geri al / yinele |
-| `P` `L` `A` `B` `M` `T` | Kalem, çizgi, ok, dikdörtgen (box), fosforlu kalem, yazı |
-| `N` | Numara damgası: her tıklama sıradaki sayıyı (1, 2, 3...) koyar |
-| Fare tekerleği | Kalınlık / yazı boyutu; imleçte daire ve px değeri görünür |
-| Ok tuşları | Seçimi 1 piksel kaydır (`Shift` ile 10) |
-| `Ctrl+A` | Tüm alanı seç |
-| `Esc` | İptal |
+| `PrtSc` | Freeze the screen and select a region |
+| `Ctrl+PrtSc` | Open with the whole capture area selected |
+| `C` / `Enter` | Copy to the clipboard (also saves to the folder if that option is on) |
+| `Ctrl+S` | Save as PNG |
+| `Ctrl+Shift+C` | Save and copy the file path to the clipboard |
+| `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
+| `P` `L` `A` `B` `M` `T` | Pen, line, arrow, rectangle (box), highlighter, text |
+| `N` | Number stamp: each click places the next number (1, 2, 3...) |
+| Mouse wheel | Thickness / text size; the cursor shows a circle and the px value |
+| Arrow keys | Nudge the selection by 1 pixel (10 with `Shift`) |
+| `Ctrl+A` | Select the whole area |
+| `Esc` | Cancel |
 
-Yazı aracında `Enter` yazıyı bitirir, `Shift+Enter` satır atlar.
+In the text tool, `Enter` finishes the text and `Shift+Enter` starts a new line.
 
-Yukarıdakiler varsayılanlardır. `Esc`, `Enter`, ok tuşları ve fare tekerleği dışındaki bütün
-kısayollar tray menüsündeki **Kısayollar...** penceresinden değiştirilir: kutuya tıklayıp yeni tuşa
-basmak yeterli.
+These are the defaults. Every shortcut except `Esc`, `Enter`, the arrow keys and the mouse wheel can
+be changed in the **Shortcuts...** window from the tray menu: click a box and press the new key.
 
-Araç çubuğu seçimin altına ya da üstüne yerleşir; sığmazsa (tam ekran) monitörün üst ortasında durur.
-Sol ucundaki tutamaçtan sürükleyerek istediğin yere taşıyabilirsin.
+The toolbar sits below or above the selection. When it fits in neither place (full screen), it moves
+to the top centre of the monitor. Drag it by the grip on its left end to put it anywhere.
 
-Tepsi simgesine sağ tıklayınca: yakalama alanı (tüm monitörler / imlecin olduğu monitör / belirli
-monitör), PrtSc'nin doğrudan tam ekranı çekmesi, otomatik kayıt, Windows ile başlatma.
+Right-click the tray icon for the other options:
 
-## Komut satırı
+| Menu item | Meaning |
+|---|---|
+| Capture area | All monitors, the monitor under the cursor, or a specific monitor |
+| PrtSc captures the full screen directly | Makes `PrtSc` open with the full area selected |
+| Also save to folder when copying | Writes a PNG to the save folder on every copy |
+| Start with Windows | Runs SnapMark when you sign in |
+| Open save folder | Opens the folder the images are written to |
+| Language / Dil | Automatic, English or Türkçe |
 
-Pencere açmadan yakalama; betikler ve Claude Code gibi araçlar için:
+## Command line
+
+Capture without opening a window, for scripts and tools such as Claude Code:
 
 ```powershell
 SnapMark.exe --monitors
 SnapMark.exe --capture --monitor 2
-SnapMark.exe --capture C:\gecici\ekran.png --cursor
+SnapMark.exe --capture C:\temp\screen.png --cursor
 ```
 
-`--monitor N` tek monitör (1 = en soldaki), `--cursor` imlecin olduğu monitör; ikisi de yoksa bütün
-monitörler. Dosya adı verilmezse kayıt klasörüne zaman damgalı adla yazar. Çıktının ilk satırı dosya
-yolu, ikinci satırı boyuttur; hata durumunda dönüş kodu 0'dan farklıdır.
+`--monitor N` captures one monitor (1 is the leftmost), `--cursor` captures the monitor under the
+cursor, and with neither it captures all monitors. Without a file name the image goes to the save
+folder under a timestamped name. The first line of output is the file path and the second is the
+size; the exit code is non-zero on failure.
 
-## Claude Code entegrasyonu
+## Claude Code integration
 
-`integrations\claude-code` altındaki `ss` skill'i, Claude Code'un görüntü yapıştırmadan SnapMark
-görüntülerini okumasını ve gerektiğinde ekranı kendisinin yakalamasını sağlar. Kurulum:
+The `ss` skill under `integrations\claude-code` lets Claude Code read SnapMark screenshots without
+pasting them, and capture the screen itself when asked. To install it:
 
 ```powershell
-.\integrations\claude-code\install.ps1 -Exe "C:\yol\SnapMark.exe"
+.\integrations\claude-code\install.ps1 -Exe "C:\path\to\SnapMark.exe"
 ```
 
-Sonra Claude Code'da "son ekran görüntüme bak", "son 3 ekran görüntüsü" ya da "ekranıma bak" demek
-yeterli. Numara damgalarıyla birlikte kullanışlıdır: görüntüye 1, 2, 3 koyup "1'deki butonu büyüt"
-diyebilirsin. `save_dir` ayarını değiştirdiysen kurulumda `-SaveDir` ile aynı klasörü ver.
+Then, in Claude Code, say "look at my latest screenshot", "the last 3 screenshots" or "look at my
+screen". It works well with number stamps: put 1, 2, 3 on the image and say "make the button at 1
+bigger". If you changed the `save_dir` setting, pass the same folder with `-SaveDir` when installing.
 
-## Ayarlar
+The skill also triggers on the Turkish equivalents of these phrases.
 
-`%APPDATA%\SnapMark\settings.json`. Kısayollar Kısayollar penceresinden, diğer seçenekler tray
-menüsünden değişir; dosyayı elle düzenlersen tray menüsünden "Ayarları yeniden yükle" de.
-`save_dir` boşsa görüntüler `Resimler\SnapMark` klasörüne yazılır.
+## Settings
 
-Sürüm geçmişi: [CHANGELOG.md](CHANGELOG.md).
+Settings live in `%APPDATA%\SnapMark\settings.json`. Shortcuts are changed in the Shortcuts window
+and the other options in the tray menu. If you edit the file by hand, choose "Reload settings" from
+the tray menu. When `save_dir` is empty, images go to
+`Pictures\SnapMark`.
 
-## Derleme
+Version history: [CHANGELOG.md](CHANGELOG.md).
 
-Rust GNU araç zinciri yeterli, Visual Studio gerekmez:
+## Building
+
+The Rust GNU toolchain is enough; Visual Studio is not needed:
 
 ```powershell
 rustup default stable-x86_64-pc-windows-gnu
 .\build.ps1
 ```
 
-`build.ps1` release derler, `assets\icon.ico` simgesini exe'ye gömer ve `dist\SnapMark.exe` üretir.
-Simgeyi değiştirmek için `assets\icon.ico` dosyasını değiştirip betiği yeniden çalıştırmak yeterli.
-Yalnızca `cargo build --release` ile derlenen exe simgesiz olur ve tray'de yedek simgeyi çizer.
+`build.ps1` builds the release profile, embeds `assets\icon.ico` into the exe and produces
+`dist\SnapMark.exe`. To change the icon, replace `assets\icon.ico` and run the script again. An exe
+built with plain `cargo build --release` has no icon and draws a fallback icon in the tray.
 
-`windows-sys` bilerek 0.59'da tutuluyor: sonraki sürümler GNU hedefinde `dlltool` ve `as` ister,
-rustup'ın kendi getirdiği araçlarda `as` yok.
+`windows-sys` is pinned to 0.59 on purpose: later versions need `dlltool` and `as` on the GNU target,
+and the tools that ship with rustup do not include `as`.
 
-Geliştirme testleri (pencere açmadan):
+Development tests, which draw to a PNG without opening a window:
 
 ```powershell
 snapmark.exe --render-test frame.png out.png
 snapmark.exe --settings-test settings.png
 ```
 
-## Notlar
+## Notes
 
-- PrtSc içeren kısayollar düşük seviye klavye kancasıyla yakalanır; böylece Windows 11'in kendi
-  Ekran Alıntısı Aracı araya girmez.
-- Uygulama monitör başına DPI uyumludur; farklı ölçekli monitörlerde yakalama 1:1 pikseldir.
-- Exe imzasız olduğu için başka bir bilgisayarda ilk açılışta SmartScreen uyarısı çıkar
-  ("Ek bilgi" → "Yine de çalıştır").
+- Shortcuts that include PrtSc are caught with a low-level keyboard hook, so the Windows 11 Snipping
+  Tool does not open as well.
+- The app is per-monitor DPI aware; captures are 1:1 pixels on monitors with different scaling.
+- The exe is unsigned, so SmartScreen warns the first time it runs on another computer
+  ("More info" → "Run anyway").

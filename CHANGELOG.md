@@ -1,23 +1,32 @@
-# Değişiklik günlüğü
+# Changelog
 
-Sürüm numarası `Cargo.toml` içindeki `version` alanından gelir; tray menüsünün ilk satırında,
-tray ipucunda ve Kısayollar penceresinde görünür. Her sürüm GitHub'da `vX.Y.Z` etiketiyle yayınlanır.
+The version number comes from the `version` field in `Cargo.toml`. It is shown on the first line of
+the tray menu, in the tray tooltip and in the Shortcuts window. Each version is published on GitHub
+under a `vX.Y.Z` tag.
+
+## 0.3.0
+
+- Interface language: English and Turkish. The app follows the Windows display language by default;
+  switch it from the tray menu under "Language / Dil".
+- Command-line output (`--capture`, `--monitors`) is now always English.
+- Source comments, log messages, README and this changelog are in English.
 
 ## 0.2.0
 
-- Kısayollar penceresi: tray menüsü → "Kısayollar...". Genel kısayollar ve yakalama ekranındaki
-  bütün kısayollar tıklayıp tuşa basarak değiştirilir; PrtSc de atanabilir.
-- Panoya kopyalama varsayılanı artık `C` (`Enter` her zaman çalışır). Dikdörtgen `B` oldu.
-- Kalınlık önizlemesi: çizim aracı seçiliyken imleçte kalınlık dairesi, kalınlık değişince px etiketi.
-- Araç çubuğu: seçimin dışına sığmadığında (tam ekran) monitörün üst ortasına yerleşir; gölge ve
-  çerçeveyle arka plandan ayrışır; sol uçtaki tutamaçtan sürüklenerek taşınır.
-- Numara damgası aracı (`N`): tıkladıkça 1, 2, 3... koyar; geri alınca numara da geri gelir.
-- Komut satırından yakalama: `--capture` ve `--monitors`.
-- Claude Code için `ss` skill'i (`integrations\claude-code`).
-- Exe ve tray simgesi.
-- Sürüm numarası tray menüsünde ve ipucunda görünür.
+- Shortcuts window (tray menu → "Shortcuts..."): the global shortcuts and every shortcut on the
+  capture screen can be changed by clicking a box and pressing a key; PrtSc can be assigned too.
+- Copy to clipboard now defaults to `C` (`Enter` always works). Rectangle moved to `B`.
+- Number stamp tool (`N`): each click places 1, 2, 3...; undo gives the number back.
+- Thickness preview: a circle at the cursor while a drawing tool is active, and a px label when the
+  thickness changes.
+- Toolbar: when it does not fit outside the selection (full screen) it sits at the top centre of the
+  monitor; a shadow and border separate it from the background; drag it by the grip on its left end.
+- Command-line capture: `--capture` and `--monitors`.
+- `ss` skill for Claude Code (`integrations\claude-code`).
+- Exe and tray icon.
+- Version number in the tray menu and tooltip.
 
 ## 0.1.0
 
-- İlk sürüm: PrtSc ile bölge seçimi, çoklu monitör ve DPI desteği, kalem / çizgi / ok / dikdörtgen /
-  fosforlu kalem / yazı, panoya kopyalama, PNG kaydetme, dosya yolunu kopyalama.
+- First version: region selection with PrtSc, multi-monitor and DPI support, pen / line / arrow /
+  rectangle / highlighter / text, copy to clipboard, save as PNG, copy file path.

@@ -1,11 +1,13 @@
 #![windows_subsystem = "windows"]
 
 mod capture;
+mod lang;
 mod output;
 mod overlay;
 mod settings;
 mod settings_ui;
 
+use lang::tx;
 use output::wide;
 use settings::{Settings, log};
 use std::cell::RefCell;
@@ -32,13 +34,16 @@ const ID_REGION: usize = 100;
 const ID_FULL: usize = 101;
 const ID_SCOPE_ALL: usize = 110;
 const ID_SCOPE_CURSOR: usize = 111;
-const ID_SCOPE_MON: usize = 120; // + monitör sırası (0 tabanlı)
+const ID_SCOPE_MON: usize = 120; // + monitor position (0-based)
 const ID_SWAP: usize = 140;
 const ID_AUTOSAVE: usize = 141;
 const ID_AUTOSTART: usize = 142;
 const ID_OPEN_DIR: usize = 150;
 const ID_OPEN_SETTINGS: usize = 151;
 const ID_HOTKEYS: usize = 153;
+const ID_LANG_AUTO: usize = 160;
+const ID_LANG_TR: usize = 161;
+const ID_LANG_EN: usize = 162;
 const ID_RELOAD: usize = 152;
 const ID_EXIT: usize = 199;
 
@@ -51,12 +56,12 @@ struct App {
     taskbar_created: u32,
 }
 
-/// Klavye kancasıyla yakalanan kısayollar: (mods, vk, id). Kanca kendi iş parçacığında çalışır;
-/// ana iş parçacığı yakalama ve çizimle meşgulken sistemdeki tuş basışları gecikmesin diye.
+/// Shortcuts caught by the keyboard hook: (mods, vk, id). The hook runs on its own thread so
+/// that keystrokes system-wide are not delayed while the main thread captures and draws.
 static HOOKED: Mutex<Vec<(u32, u32, i32)>> = Mutex::new(Vec::new());
 static HOOK_TARGET: AtomicIsize = AtomicIsize::new(0);
 static HOOK_DOWN: AtomicBool = AtomicBool::new(false);
-/// Kısayol ayarları penceresi bir tuş beklerken onun HWND'si; kanca sıradaki tuşu ona iletir.
+/// HWND of the shortcuts window while it waits for a key; the hook forwards the next key to it.
 static KEY_CAPTURE: AtomicIsize = AtomicIsize::new(0);
 
 thread_local! {
@@ -68,17 +73,18 @@ thread_local! {
     });
 }
 
-/// Kısayol ayarları penceresi için: sıradaki tuş basışını bu pencereye yönlendir (null = kapat).
+/// For the shortcuts window: route the next keystroke to this window (null turns it off).
 pub fn set_key_capture(hwnd: HWND) {
     KEY_CAPTURE.store(hwnd as isize, Ordering::SeqCst);
 }
 
-/// Yeni ayarları kaydeder ve genel kısayolları yeniden kurar.
+/// Saves the new settings and re-registers the global shortcuts.
 pub fn apply_settings(new: Settings) {
     APP.with(|a| {
         let mut a = a.borrow_mut();
         a.settings = new;
         a.settings.save();
+        lang::init(&a.settings.language);
     });
     register_hotkeys();
 }
@@ -95,18 +101,19 @@ fn update_settings(f: impl FnOnce(&mut Settings)) {
     });
 }
 
-/// Pencere açmadan komut satırından yakalama (Claude Code gibi araçlar için).
+/// Captures from the command line without opening a window (for tools such as Claude Code).
 ///
 ///   SnapMark.exe --monitors
-///   SnapMark.exe --capture [dosya.png] [--monitor N | --cursor]
+///   SnapMark.exe --capture [file.png] [--monitor N | --cursor]
 ///
-/// Monitör numarası tray menüsündekiyle aynıdır: 1 = en soldaki. Dosya verilmezse kayıt
-/// klasörüne zaman damgalı adla yazar. Sonuç standart çıktıya yazılır; dönüş kodu 0 = başarılı.
+/// Monitor numbers match the tray menu: 1 is the leftmost. Without a file the image goes to the
+/// save folder under a timestamped name. The result is printed to stdout; exit code 0 is success.
+/// Output is always English so that scripts can parse it.
 fn cli(args: &[String]) -> i32 {
     let mons = capture::monitors();
     if args[0] == "--monitors" {
         for (i, m) in mons.iter().enumerate() {
-            println!("{} {}x{} x={} y={} olcek={}%{}", i + 1, m.rect.w, m.rect.h, m.rect.x, m.rect.y, m.dpi * 100 / 96, if m.primary { " ana" } else { "" });
+            println!("{} {}x{} x={} y={} scale={}%{}", i + 1, m.rect.w, m.rect.h, m.rect.x, m.rect.y, m.dpi * 100 / 96, if m.primary { " primary" } else { "" });
         }
         return 0;
     }
@@ -120,7 +127,7 @@ fn cli(args: &[String]) -> i32 {
                 match mons.get(n.wrapping_sub(1)) {
                     Some(m) => area = m.rect,
                     None => {
-                        eprintln!("hata: monitor {n} yok (1-{})", mons.len());
+                        eprintln!("error: no monitor {n} (valid: 1-{})", mons.len());
                         return 2;
                     }
                 }
@@ -135,7 +142,7 @@ fn cli(args: &[String]) -> i32 {
             "--all" => {}
             other if !other.starts_with("--") => path = Some(std::path::PathBuf::from(other)),
             other => {
-                eprintln!("hata: bilinmeyen secenek {other}");
+                eprintln!("error: unknown option {other}");
                 return 2;
             }
         }
@@ -143,7 +150,7 @@ fn cli(args: &[String]) -> i32 {
     }
     let path = path.unwrap_or_else(|| output::timestamped_path(&Settings::load().save_dir()));
     let Some(img) = capture::capture(area) else {
-        eprintln!("hata: ekran yakalanamadi");
+        eprintln!("error: could not capture the screen");
         return 1;
     };
     match output::save_png(&img, &path) {
@@ -153,7 +160,7 @@ fn cli(args: &[String]) -> i32 {
             0
         }
         Err(e) => {
-            eprintln!("hata: {e}");
+            eprintln!("error: {e}");
             1
         }
     }
@@ -169,16 +176,18 @@ fn main() {
         std::process::exit(cli(&args[1..]));
     }
     if args.len() >= 3 && args[1] == "--settings-test" {
+        lang::init("auto");
         settings_ui::render_test(&args[2]);
         return;
     }
     if args.len() >= 4 && args[1] == "--render-test" {
+        lang::init("auto");
         overlay::render_test(&args[2], &args[3], &Settings::default());
         return;
     }
 
     unsafe {
-        // --dev: geliştirme testleri için, çalışan kopya varken ikinci bir kopyaya izin verir.
+        // --dev: for development tests, allows a second instance while one is already running.
         let dev = args.iter().any(|a| a == "--dev");
         CreateMutexW(null(), 0, wide("SnapMark_SingleInstance_Mutex").as_ptr());
         if GetLastError() == ERROR_ALREADY_EXISTS && !dev {
@@ -194,11 +203,11 @@ fn main() {
         RegisterClassW(&wc);
         let hwnd = CreateWindowExW(0, class.as_ptr(), wide("SnapMark").as_ptr(), 0, 0, 0, 0, 0, null_mut(), null_mut(), hinst, null());
         if hwnd.is_null() {
-            log("ana pencere olusturulamadi");
+            log("could not create the main window");
             return;
         }
 
-        // Exe'ye gömülü simge (build.ps1 ekler, kaynak kimliği 1); yoksa çizilen yedek simge.
+        // Icon embedded in the exe (added by build.ps1, resource id 1); otherwise the drawn fallback.
         let small = GetSystemMetrics(SM_CXSMICON);
         let mut icon = LoadImageW(hinst, 1 as *const u16, IMAGE_ICON, small, small, LR_DEFAULTCOLOR) as HICON;
         if icon.is_null() {
@@ -211,6 +220,7 @@ fn main() {
             a.icon = icon;
             a.taskbar_created = taskbar_created;
             a.settings = Settings::load();
+            lang::init(&a.settings.language);
         });
         add_tray_icon();
         register_hotkeys();
@@ -225,13 +235,13 @@ fn main() {
     }
 }
 
-/// Yedek tray simgesi (exe'ye simge gömülmemişse): mavi kare içinde beyaz seçim köşeleri.
+/// Fallback tray icon (when the exe has no embedded icon): white selection corners on a blue square.
 fn make_icon() -> HICON {
     const N: u32 = 32;
     let mut pm = tiny_skia::Pixmap::new(N, N).unwrap();
     let mut paint = tiny_skia::Paint::default();
     paint.anti_alias = true;
-    // Tamponu BGRA olarak kullanıyoruz: kırmızı ile mavi yer değiştirir.
+    // The buffer is used as BGRA, so red and blue are swapped.
     paint.set_color_rgba8(235, 120, 30, 255);
     let mut pb = tiny_skia::PathBuilder::new();
     let (a, b, r) = (1.0f32, 31.0f32, 7.0f32);
@@ -295,7 +305,7 @@ fn add_tray_icon() {
     unsafe { Shell_NotifyIconW(NIM_ADD, &nid) };
 }
 
-/// Tray simgesinden balon bildirimi gösterir.
+/// Shows a balloon notification from the tray icon.
 pub fn notify(title: &str, text: &str) {
     let mut nid = tray_data();
     nid.uFlags |= NIF_INFO;
@@ -322,18 +332,18 @@ fn register_hotkeys() {
             }
             match settings::parse_hotkey(text) {
                 Some((mods, vk)) => {
-                    // Windows 11'de PrtSc basılınca sistemin kendi Ekran Alıntısı Aracı da açılıyor
-                    // (testte gözlendi). PrtSc içeren kısayolları bu yüzden klavye kancasıyla yakalayıp
-                    // tuşu yutuyoruz; diğer tuşlarda RegisterHotKey yeterli.
+                    // On Windows 11 pressing PrtSc also opens the system Snipping Tool (seen in
+                    // testing). Shortcuts that include PrtSc are therefore caught with the keyboard hook,
+                    // which swallows the key; RegisterHotKey is enough for other keys.
                     if vk == 0x2C {
-                        log(&format!("klavye kancasi kullaniliyor: {text}"));
+                        log(&format!("using keyboard hook: {text}"));
                         hooked.push((mods, vk, id));
                     } else if RegisterHotKey(hwnd, id, mods | 0x4000, vk) == 0 {
                         // 0x4000 = MOD_NOREPEAT
-                        log(&format!("RegisterHotKey basarisiz ({text}), klavye kancasina geciliyor. hata={}", GetLastError()));
+                        log(&format!("RegisterHotKey failed ({text}), falling back to the keyboard hook. error={}", GetLastError()));
                         hooked.push((mods, vk, id));
                     } else {
-                        log(&format!("RegisterHotKey tamam: {text}"));
+                        log(&format!("RegisterHotKey ok: {text}"));
                     }
                 }
                 None => bad.push(text.clone()),
@@ -345,17 +355,17 @@ fn register_hotkeys() {
         *h = hooked;
     }
     if !bad.is_empty() {
-        notify("SnapMark", &format!("Kısayol anlaşılamadı: {}", bad.join(", ")));
+        notify("SnapMark", &format!("{}: {}", tx("Shortcut not understood", "Kısayol anlaşılamadı"), bad.join(", ")));
     }
 }
 
-/// Kancayı kendi mesaj döngüsü olan ayrı bir iş parçacığına kurar. Geri çağrım yalnızca
-/// eşleşmeye bakıp ana pencereye mesaj postalar, bu yüzden her zaman anında döner.
+/// Installs the hook on a separate thread with its own message loop. The callback only checks
+/// for a match and posts a message to the main window, so it always returns immediately.
 fn start_hook_thread() {
     std::thread::spawn(|| unsafe {
         let hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook), GetModuleHandleW(null()), 0);
         if hook.is_null() {
-            log(&format!("klavye kancasi kurulamadi. hata={}", GetLastError()));
+            log(&format!("could not install the keyboard hook. error={}", GetLastError()));
             return;
         }
         let mut msg: MSG = std::mem::zeroed();
@@ -374,7 +384,7 @@ unsafe extern "system" fn keyboard_hook(code: i32, wparam: WPARAM, lparam: LPARA
             let msg = wparam as u32;
             let capture = KEY_CAPTURE.load(Ordering::SeqCst);
             if capture != 0 && (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) {
-                // Ctrl/Shift/Alt/Win tek başına kısayol değil; onları geçir, gerisini pencereye ilet.
+                // Ctrl/Shift/Alt/Win alone are not shortcuts; let them through and forward the rest.
                 let is_modifier = matches!(kb.vkCode, 0x10..=0x12 | 0xA0..=0xA5 | 0x5B | 0x5C);
                 if !is_modifier {
                     let mods = (if key_down(0x12) { settings::MOD_ALT } else { 0 })
@@ -399,7 +409,7 @@ unsafe extern "system" fn keyboard_hook(code: i32, wparam: WPARAM, lparam: LPARA
                     | (if key_down(0x10) { settings::MOD_SHIFT } else { 0 })
                     | (if key_down(0x5B) || key_down(0x5C) { settings::MOD_WIN } else { 0 });
                 if std::env::var_os("SNAPMARK_DEBUG").is_some() {
-                    log(&format!("kanca: vk={:#x} mods={mods} flags={:#x}", kb.vkCode, kb.flags));
+                    log(&format!("hook: vk={:#x} mods={mods} flags={:#x}", kb.vkCode, kb.flags));
                 }
                 let id = hooked.iter().find(|h| h.1 == kb.vkCode && h.0 == mods).map(|h| h.2)?;
                 Some((id, !HOOK_DOWN.swap(true, Ordering::SeqCst)))
@@ -408,7 +418,7 @@ unsafe extern "system" fn keyboard_hook(code: i32, wparam: WPARAM, lparam: LPARA
                 if first {
                     PostMessageW(HOOK_TARGET.load(Ordering::SeqCst) as HWND, WM_HOTKEY, id as WPARAM, 0);
                 }
-                return 1; // tuşu yut: Windows'un kendi ekran alıntısı açılmasın
+                return 1; // swallow the key so the Windows Snipping Tool does not open
             }
         }
         CallNextHookEx(null_mut(), code, wparam, lparam)
@@ -452,36 +462,44 @@ fn show_menu(hwnd: HWND) {
 
         add(menu, MF_GRAYED, 0, &format!("SnapMark {VERSION}"));
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
-        add(menu, 0, ID_REGION, &format!("Bölge yakala\t{}", s.hotkey_region));
-        add(menu, 0, ID_FULL, &format!("Tam ekran yakala\t{}", s.hotkey_full));
+        add(menu, 0, ID_REGION, &format!("{}\t{}", tx("Capture region", "Bölge yakala"), s.hotkey_region));
+        add(menu, 0, ID_FULL, &format!("{}\t{}", tx("Capture full screen", "Tam ekran yakala"), s.hotkey_full));
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
 
-        add(scope, check(s.scope == "all"), ID_SCOPE_ALL, "Tüm monitörler");
-        add(scope, check(s.scope == "cursor"), ID_SCOPE_CURSOR, "İmlecin olduğu monitör");
+        add(scope, check(s.scope == "all"), ID_SCOPE_ALL, tx("All monitors", "Tüm monitörler"));
+        add(scope, check(s.scope == "cursor"), ID_SCOPE_CURSOR, tx("Monitor under the cursor", "İmlecin olduğu monitör"));
         AppendMenuW(scope, MF_SEPARATOR, 0, null());
         for (i, m) in mons.iter().enumerate() {
             let label = format!(
-                "Monitör {} ({}×{}{})",
+                "{} {} ({}×{}{})",
+                tx("Monitor", "Monitör"),
                 i + 1,
                 m.rect.w,
                 m.rect.h,
-                if m.primary { ", ana ekran" } else { "" }
+                if m.primary { tx(", main display", ", ana ekran") } else { "" }
             );
             add(scope, check(s.scope == "monitor" && s.monitor_index == i + 1), ID_SCOPE_MON + i, &label);
         }
-        AppendMenuW(menu, MF_POPUP, scope as usize, wide("Yakalama alanı").as_ptr());
+        AppendMenuW(menu, MF_POPUP, scope as usize, wide(tx("Capture area", "Yakalama alanı")).as_ptr());
 
         let swapped = s.hotkey_full.eq_ignore_ascii_case("PrintScreen");
-        add(menu, check(swapped), ID_SWAP, "PrtSc doğrudan tam ekranı çeksin");
-        add(menu, check(s.auto_save), ID_AUTOSAVE, "Kopyalarken klasöre de kaydet");
-        add(menu, check(autostart_enabled()), ID_AUTOSTART, "Windows ile başlat");
+        add(menu, check(swapped), ID_SWAP, tx("PrtSc captures the full screen directly", "PrtSc doğrudan tam ekranı çeksin"));
+        add(menu, check(s.auto_save), ID_AUTOSAVE, tx("Also save to folder when copying", "Kopyalarken klasöre de kaydet"));
+        add(menu, check(autostart_enabled()), ID_AUTOSTART, tx("Start with Windows", "Windows ile başlat"));
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
-        add(menu, 0, ID_OPEN_DIR, "Kayıt klasörünü aç");
-        add(menu, 0, ID_HOTKEYS, "Kısayollar...");
-        add(menu, 0, ID_OPEN_SETTINGS, "Ayar dosyasını aç");
-        add(menu, 0, ID_RELOAD, "Ayarları yeniden yükle");
+        add(menu, 0, ID_OPEN_DIR, tx("Open save folder", "Kayıt klasörünü aç"));
+        add(menu, 0, ID_HOTKEYS, tx("Shortcuts...", "Kısayollar..."));
+        let language = CreatePopupMenu();
+        let auto = !matches!(s.language.as_str(), "tr" | "en");
+        add(language, check(auto), ID_LANG_AUTO, tx("Automatic (Windows language)", "Otomatik (Windows dili)"));
+        add(language, check(s.language == "en"), ID_LANG_EN, "English");
+        add(language, check(s.language == "tr"), ID_LANG_TR, "Türkçe");
+        // Always shown in both languages so it can be found from either one.
+        AppendMenuW(menu, MF_POPUP, language as usize, wide("Language / Dil").as_ptr());
+        add(menu, 0, ID_OPEN_SETTINGS, tx("Open settings file", "Ayar dosyasını aç"));
+        add(menu, 0, ID_RELOAD, tx("Reload settings", "Ayarları yeniden yükle"));
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
-        add(menu, 0, ID_EXIT, "Çıkış");
+        add(menu, 0, ID_EXIT, tx("Exit", "Çıkış"));
 
         let mut pt = POINT { x: 0, y: 0 };
         GetCursorPos(&mut pt);
@@ -510,15 +528,28 @@ fn on_command(hwnd: HWND, id: usize) {
             shell_open(&dir);
         }
         ID_HOTKEYS => settings_ui::open(),
+        ID_LANG_AUTO | ID_LANG_TR | ID_LANG_EN => {
+            let mut s = settings();
+            s.language = match id {
+                ID_LANG_TR => "tr",
+                ID_LANG_EN => "en",
+                _ => "auto",
+            }
+            .into();
+            apply_settings(s);
+            settings_ui::refresh();
+        }
         ID_OPEN_SETTINGS => {
             settings().save();
             shell_open(&settings::settings_path());
         }
         ID_RELOAD => {
             let s = Settings::load();
+            lang::init(&s.language);
             APP.with(|a| a.borrow_mut().settings = s);
             register_hotkeys();
-            notify("SnapMark", "Ayarlar yeniden yüklendi.");
+            settings_ui::refresh();
+            notify("SnapMark", tx("Settings reloaded.", "Ayarlar yeniden yüklendi."));
         }
         ID_EXIT => unsafe {
             DestroyWindow(hwnd);
@@ -531,7 +562,7 @@ fn on_command(hwnd: HWND, id: usize) {
     }
 }
 
-/// Overlay kapanırken son renk ve kalınlığı kalıcı yapar.
+/// Persists the last colour and thickness when the overlay closes.
 pub fn remember_style(color: [u8; 3], thickness: f32) {
     update_settings(|s| {
         s.color = color;

@@ -1,31 +1,34 @@
-//! Ayarlar: %APPDATA%\SnapMark\settings.json
+//! Settings: %APPDATA%\SnapMark\settings.json
 
+use crate::lang::tx;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct Settings {
-    /// Bölge seçimini açan global kısayol. Örn: "PrintScreen", "Ctrl+Shift+S".
+    /// Global shortcut that opens region selection, e.g. "PrintScreen" or "Ctrl+Shift+S".
     pub hotkey_region: String,
-    /// Yakalama alanının tamamını seçili açan global kısayol.
+    /// Global shortcut that opens with the whole capture area selected.
     pub hotkey_full: String,
-    /// "all" = tüm monitörler, "cursor" = imlecin olduğu monitör, "monitor" = monitor_index.
+    /// "all" = every monitor, "cursor" = the monitor under the cursor, "monitor" = monitor_index.
     pub scope: String,
-    /// scope "monitor" iken kullanılır; 1 = en soldaki monitör.
+    /// Used when scope is "monitor"; 1 is the leftmost monitor.
     pub monitor_index: usize,
-    /// Boşsa Resimler\SnapMark kullanılır.
+    /// Pictures\SnapMark is used when this is empty.
     pub save_dir: String,
-    /// Panoya kopyalarken PNG'yi ayrıca kayıt klasörüne de yaz.
+    /// Also write the PNG to the save folder when copying to the clipboard.
     pub auto_save: bool,
-    /// Son kullanılan renk (RGB) ve kalınlık.
+    /// Last used colour (RGB) and thickness.
     pub color: [u8; 3],
     pub thickness: f32,
-    /// Yakalama ekranındaki kısayollar.
+    /// Shortcuts on the capture screen.
     pub keys: Keys,
+    /// Interface language: "auto" (Windows display language), "en" or "tr".
+    pub language: String,
 }
 
-/// Yakalama ekranında (overlay) geçerli kısayollar. Boş metin = kısayol yok.
+/// Shortcuts that apply on the capture screen (overlay). An empty string means no shortcut.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct Keys {
@@ -64,23 +67,24 @@ impl Default for Keys {
     }
 }
 
-/// Ayarlanabilir bütün kısayollar: (kimlik, görünen ad, genel kısayol mu).
+/// Every configurable shortcut: (id, English name, is it a global shortcut). Use `label` for the
+/// name in the current interface language.
 pub const BINDINGS: [(&str, &str, bool); 15] = [
-    ("hotkey_region", "Bölge yakala", true),
-    ("hotkey_full", "Tam ekran yakala", true),
-    ("copy", "Panoya kopyala", false),
-    ("save", "Kaydet", false),
-    ("copy_path", "Kaydet ve dosya yolunu kopyala", false),
-    ("pen", "Kalem", false),
-    ("line", "Çizgi", false),
-    ("arrow", "Ok", false),
-    ("rect", "Dikdörtgen", false),
-    ("marker", "Fosforlu kalem", false),
-    ("text", "Yazı", false),
-    ("number", "Numara damgası", false),
-    ("undo", "Geri al", false),
-    ("redo", "Yinele", false),
-    ("select_all", "Tüm alanı seç", false),
+    ("hotkey_region", "Capture region", true),
+    ("hotkey_full", "Capture full screen", true),
+    ("copy", "Copy to clipboard", false),
+    ("save", "Save", false),
+    ("copy_path", "Save and copy file path", false),
+    ("pen", "Pen", false),
+    ("line", "Line", false),
+    ("arrow", "Arrow", false),
+    ("rect", "Rectangle", false),
+    ("marker", "Highlighter", false),
+    ("text", "Text", false),
+    ("number", "Number stamp", false),
+    ("undo", "Undo", false),
+    ("redo", "Redo", false),
+    ("select_all", "Select whole area", false),
 ];
 
 impl Default for Settings {
@@ -95,6 +99,7 @@ impl Default for Settings {
             color: [230, 30, 40],
             thickness: 3.0,
             keys: Keys::default(),
+            language: "auto".into(),
         }
     }
 }
@@ -113,6 +118,28 @@ pub fn log(msg: &str) {
     let _ = std::fs::create_dir_all(app_dir());
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(app_dir().join("snapmark.log")) {
         let _ = writeln!(f, "{msg}");
+    }
+}
+
+/// Name of a configurable shortcut in the current interface language.
+pub fn label(id: &str) -> &'static str {
+    match id {
+        "hotkey_region" => tx("Capture region", "Bölge yakala"),
+        "hotkey_full" => tx("Capture full screen", "Tam ekran yakala"),
+        "copy" => tx("Copy to clipboard", "Panoya kopyala"),
+        "save" => tx("Save", "Kaydet"),
+        "copy_path" => tx("Save and copy file path", "Kaydet ve dosya yolunu kopyala"),
+        "pen" => tx("Pen", "Kalem"),
+        "line" => tx("Line", "Çizgi"),
+        "arrow" => tx("Arrow", "Ok"),
+        "rect" => tx("Rectangle", "Dikdörtgen"),
+        "marker" => tx("Highlighter", "Fosforlu kalem"),
+        "text" => tx("Text", "Yazı"),
+        "number" => tx("Number stamp", "Numara damgası"),
+        "undo" => tx("Undo", "Geri al"),
+        "redo" => tx("Redo", "Yinele"),
+        "select_all" => tx("Select whole area", "Tüm alanı seç"),
+        _ => "",
     }
 }
 
@@ -151,7 +178,7 @@ impl Settings {
     pub fn load() -> Settings {
         match std::fs::read_to_string(settings_path()) {
             Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
-                log(&format!("settings.json okunamadi, varsayilanlar kullaniliyor: {e}"));
+                log(&format!("could not read settings.json, using defaults: {e}"));
                 Settings::default()
             }),
             Err(_) => {
@@ -182,7 +209,7 @@ pub const MOD_CONTROL: u32 = 2;
 pub const MOD_SHIFT: u32 = 4;
 pub const MOD_WIN: u32 = 8;
 
-/// "Ctrl+Shift+S" gibi bir metni (modifier bayrakları, sanal tuş kodu) çiftine çevirir.
+/// Parses text such as "Ctrl+Shift+S" into a (modifier flags, virtual-key code) pair.
 pub fn parse_hotkey(text: &str) -> Option<(u32, u32)> {
     let mut mods = 0u32;
     let mut vk = None;
@@ -224,7 +251,7 @@ pub fn parse_hotkey(text: &str) -> Option<(u32, u32)> {
     vk.map(|v| (mods, v))
 }
 
-/// Kullanıcının gerçek Resimler klasörü (OneDrive'a yönlendirilmiş olsa bile).
+/// The user's real Pictures folder, even when it is redirected to OneDrive.
 fn pictures_dir() -> PathBuf {
     use windows_sys::Win32::System::Com::CoTaskMemFree;
     use windows_sys::Win32::UI::Shell::{FOLDERID_Pictures, SHGetKnownFolderPath};
@@ -247,8 +274,8 @@ fn pictures_dir() -> PathBuf {
     home.join("Pictures")
 }
 
-/// (modifier bayrakları, sanal tuş kodu) çiftini "Ctrl+Shift+S" gibi metne çevirir.
-/// Desteklenmeyen tuşlarda None döner.
+/// Formats a (modifier flags, virtual-key code) pair as text such as "Ctrl+Shift+S".
+/// Returns None for keys that are not supported.
 pub fn format_hotkey(mods: u32, vk: u32) -> Option<String> {
     let key = match vk {
         0x2C => "PrintScreen".to_string(),

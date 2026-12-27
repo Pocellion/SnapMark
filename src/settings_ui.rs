@@ -1,10 +1,11 @@
-//! Kısayol ayarları penceresi. Overlay ile aynı çizim yardımcılarını kullanır:
-//! içerik bir BGRA tampona çizilip pencereye basılır.
+//! The shortcuts window. It uses the same drawing helpers as the overlay: the content is drawn
+//! into a BGRA buffer and blitted to the window.
 //!
-//! Bir satıra tıklanınca pencere "dinleme" durumuna geçer ve klavye kancası bir sonraki
-//! tuş basışını (PrtSc dahil) yutup WM_KEY_CAPTURED ile buraya iletir.
+//! Clicking a row puts the window into a "listening" state; the keyboard hook then swallows the
+//! next keystroke (PrtSc included) and forwards it here as WM_KEY_CAPTURED.
 
 use crate::capture::{self, Rect};
+use crate::lang::tx;
 use crate::output::wide;
 use crate::overlay::{Fonts, draw_text, fill_rect, load_fonts, measure_text, paint, rounded_rect};
 use crate::settings::{self, BINDINGS, Settings};
@@ -18,7 +19,7 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::AdjustWindowRectExForDpi;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-/// Kancadan gelen tuş: wparam = sanal tuş kodu, lparam = modifier bayrakları.
+/// A key from the hook: wparam = virtual-key code, lparam = modifier flags.
 pub const WM_KEY_CAPTURED: u32 = WM_APP + 2;
 
 const WIDTH: f32 = 460.0;
@@ -55,7 +56,7 @@ thread_local! {
     static CLASS_REGISTERED: Cell<bool> = const { Cell::new(false) };
 }
 
-/// İçeriğin mantıksal (ölçeksiz) düzeni: tıklanabilir öğeler ve toplam yükseklik.
+/// Logical (unscaled) layout of the content: clickable items and total height.
 struct Layout {
     items: Vec<(Rect, Item)>,
     headers: Vec<(f32, &'static str)>,
@@ -77,7 +78,7 @@ fn layout(scale: f32) -> Layout {
             if last_global.is_some() {
                 y += 10.0;
             }
-            headers.push((y, if b.2 { "GENEL (her yerde çalışır)" } else { "YAKALAMA EKRANINDA" }));
+            headers.push((y, if b.2 { tx("GLOBAL (works everywhere)", "GENEL (her yerde çalışır)") } else { tx("ON THE CAPTURE SCREEN", "YAKALAMA EKRANINDA") }));
             y += 24.0;
             last_global = Some(b.2);
         }
@@ -105,7 +106,7 @@ pub fn open() {
         }
         return;
     }
-    // Pencere, imlecin bulunduğu monitörde ve o monitörün ölçeğinde açılır.
+    // The window opens on the monitor under the cursor, at that monitor's scale.
     let (cx, cy) = capture::cursor_pos();
     let mons = capture::monitors();
     let mon = mons.iter().find(|m| m.rect.contains(cx, cy)).or_else(|| mons.iter().find(|m| m.primary)).cloned();
@@ -132,7 +133,7 @@ pub fn open() {
         let (ww, wh) = (r.right - r.left, r.bottom - r.top);
         let x = mrect.x + (mrect.w - ww) / 2;
         let y = mrect.y + ((mrect.h - wh) / 2).max(0);
-        let hwnd = CreateWindowExW(0, class.as_ptr(), wide("SnapMark - Kısayollar").as_ptr(), style, x, y, ww, wh, null_mut(), null_mut(), hinst, null());
+        let hwnd = CreateWindowExW(0, class.as_ptr(), wide(tx("SnapMark - Shortcuts", "SnapMark - Kısayollar")).as_ptr(), style, x, y, ww, wh, null_mut(), null_mut(), hinst, null());
         if hwnd.is_null() {
             return;
         }
@@ -155,6 +156,21 @@ pub fn open() {
     }
 }
 
+/// Redraws the window if it is open (after a language change or a settings reload).
+pub fn refresh() {
+    let hwnd = WINDOW.with(|w| w.get());
+    if hwnd.is_null() {
+        return;
+    }
+    unsafe {
+        let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut Ui;
+        if !ptr.is_null() {
+            (*ptr).render();
+            SetWindowTextW(hwnd, wide(tx("SnapMark - Shortcuts", "SnapMark - Kısayollar")).as_ptr());
+        }
+    }
+}
+
 impl Ui {
     fn render(&mut self) {
         let s = crate::settings();
@@ -163,7 +179,7 @@ impl Ui {
         let mut buf = std::mem::take(&mut self.buf);
         fill_rect(&mut buf, bw, bh, Rect { x: 0, y: 0, w: bw, h: bh }, BG, 255);
 
-        // Kutular ve düğmeler
+        // Boxes and buttons
         if let Some(mut pm) = PixmapMut::from_bytes(&mut buf, bw as u32, bh as u32) {
             for (r, item) in &lay.items {
                 let color = match item {
@@ -185,30 +201,30 @@ impl Ui {
         let text = |buf: &mut [u8], t: &str, x: f32, y: f32, size: f32, color: [u8; 3]| {
             draw_text(buf, bw, bh, font, t, x * sc, y * sc, size * sc, color);
         };
-        text(&mut buf, "Kısayollar", PAD, 14.0, 19.0, TEXT);
+        text(&mut buf, tx("Shortcuts", "Kısayollar"), PAD, 14.0, 19.0, TEXT);
         text(&mut buf, &format!("SnapMark {}", crate::VERSION), WIDTH - PAD - 110.0, 20.0, 12.0, MUTED);
         for (y, title) in &lay.headers {
             text(&mut buf, title, PAD, *y, 11.5, MUTED);
         }
         for (y, i) in &lay.labels {
-            text(&mut buf, BINDINGS[*i].1, PAD, *y + 6.0, 14.0, TEXT);
+            text(&mut buf, settings::label(BINDINGS[*i].0), PAD, *y + 6.0, 14.0, TEXT);
         }
-        text(&mut buf, "Değiştirmek için kutuya tıklayıp yeni tuşa basın.", PAD, lay.note_y, 12.0, MUTED);
-        text(&mut buf, "Esc: vazgeç   ·   Delete: kısayolu kaldır", PAD, lay.note_y + 17.0, 12.0, MUTED);
+        text(&mut buf, tx("To change a shortcut, click its box and press the new key.", "Değiştirmek için kutuya tıklayıp yeni tuşa basın."), PAD, lay.note_y, 12.0, MUTED);
+        text(&mut buf, tx("Esc: cancel   ·   Delete: remove the shortcut", "Esc: vazgeç   ·   Delete: kısayolu kaldır"), PAD, lay.note_y + 17.0, 12.0, MUTED);
         if !self.message.is_empty() {
             text(&mut buf, &self.message, PAD, lay.message_y, 12.5, WARN);
         }
 
-        // Kutu ve düğme yazıları, kutunun ortasına
+        // Box and button labels, centred in the box
         for (r, item) in &lay.items {
             let (label, color) = match item {
-                Item::Key(i) if self.listening == Some(*i) => ("Bir tuşa basın…".to_string(), TEXT),
+                Item::Key(i) if self.listening == Some(*i) => (tx("Press a key…", "Bir tuşa basın…").to_string(), TEXT),
                 Item::Key(i) => {
                     let k = s.key(BINDINGS[*i].0);
-                    if k.is_empty() { ("(yok)".to_string(), MUTED) } else { (k, TEXT) }
+                    if k.is_empty() { (tx("(none)", "(yok)").to_string(), MUTED) } else { (k, TEXT) }
                 }
-                Item::Reset => ("Varsayılanlara dön".to_string(), TEXT),
-                Item::Close => ("Kapat".to_string(), TEXT),
+                Item::Reset => (tx("Restore defaults", "Varsayılanlara dön").to_string(), TEXT),
+                Item::Close => (tx("Close", "Kapat").to_string(), TEXT),
             };
             let size = 13.5 * sc;
             let (tw, th, _, _) = measure_text(font, &label, size);
@@ -217,7 +233,9 @@ impl Ui {
             draw_text(&mut buf, bw, bh, font, &label, x, y, size, color);
         }
         self.buf = buf;
-        unsafe { InvalidateRect(self.hwnd, null(), 0) };
+        if !self.hwnd.is_null() {
+            unsafe { InvalidateRect(self.hwnd, null(), 0) };
+        }
     }
 
     fn stop_listening(&mut self) {
@@ -243,7 +261,7 @@ impl Ui {
                     s.set_key(b.0, &d.key(b.0));
                 }
                 crate::apply_settings(s);
-                self.message = "Kısayollar varsayılanlara döndü.".into();
+                self.message = tx("Shortcuts restored to defaults.", "Kısayollar varsayılanlara döndü.").into();
             }
             Some(Item::Close) => return true,
             None => {}
@@ -255,41 +273,42 @@ impl Ui {
     fn captured(&mut self, vk: u32, mods: u32) {
         let Some(i) = self.listening else { return };
         self.stop_listening();
-        let (id, name, global) = BINDINGS[i];
+        let (id, _, global) = BINDINGS[i];
+        let name = settings::label(id);
         if vk == 0x1B && mods == 0 {
             self.message.clear();
         } else if (vk == 0x2E || vk == 0x08) && mods == 0 {
             let mut s = crate::settings();
             s.set_key(id, "");
             crate::apply_settings(s);
-            self.message = format!("\"{name}\" kısayolu kaldırıldı.");
+            self.message = tx("Shortcut for \"{}\" removed.", "\"{}\" kısayolu kaldırıldı.").replace("{}", name);
         } else if let Some(text) = settings::format_hotkey(mods, vk) {
             let plain = matches!(vk, 0x30..=0x39 | 0x41..=0x5A | 0x20 | 0x09 | 0x2E);
             let weak = mods & !settings::MOD_SHIFT == 0;
             if global && plain && weak {
-                // Genel kısayol her uygulamada tuşu yutar; düz harf yazmayı bozar.
-                self.message = "Genel kısayolda Ctrl, Alt ya da Win gerekir.".into();
+                // A global shortcut swallows the key in every app; a plain letter would break typing.
+                self.message = tx("A global shortcut needs Ctrl, Alt or Win.", "Genel kısayolda Ctrl, Alt ya da Win gerekir.").into();
             } else if !global && mods & settings::MOD_WIN != 0 {
-                self.message = "Yakalama ekranında Win tuşu kullanılamaz.".into();
+                self.message = tx("The Win key cannot be used on the capture screen.", "Yakalama ekranında Win tuşu kullanılamaz.").into();
             } else {
                 let mut s = crate::settings();
-                // Aynı gruptaki başka bir eylemde bu tuş varsa oradan kaldır.
+                // If another action in the same group has this key, remove it there.
                 let mut moved = None;
                 for b in BINDINGS.iter().filter(|b| b.2 == global && b.0 != id) {
                     if s.key(b.0).eq_ignore_ascii_case(&text) {
                         s.set_key(b.0, "");
-                        moved = Some(b.1);
+                        moved = Some(settings::label(b.0));
                     }
                 }
                 s.set_key(id, &text);
                 crate::apply_settings(s);
                 self.message = match moved {
-                    Some(other) => format!("{text} artık \"{name}\" için; \"{other}\" kısayolsuz kaldı."),
+                    Some(other) => tx("{0} is now \"{1}\"; \"{2}\" has no shortcut.", "{0} artık \"{1}\" için; \"{2}\" kısayolsuz kaldı.").replace("{0}", &text).replace("{1}", name).replace("{2}", other),
                     None => String::new(),
                 };
             }
         } else {
-            self.message = "Bu tuş kısayol olarak desteklenmiyor.".into();
+            self.message = tx("This key is not supported as a shortcut.", "Bu tuş kısayol olarak desteklenmiyor.").into();
         }
         self.render();
     }
@@ -310,12 +329,12 @@ impl Ui {
     }
 }
 
-/// Geliştirme testi: pencere açmadan ayar ekranını PNG'ye çizer.
+/// Development test: draws the settings screen to a PNG without opening a window.
 pub fn render_test(path: &str) {
     let scale = 1.0;
     let w = WIDTH as i32;
     let h = layout(scale).height.round() as i32;
-    let mut ui = Ui { hwnd: null_mut(), scale, w, h, buf: vec![0u8; (w * h * 4) as usize], fonts: load_fonts(), listening: Some(2), message: "C artık \"Panoya kopyala\" için.".into() };
+    let mut ui = Ui { hwnd: null_mut(), scale, w, h, buf: vec![0u8; (w * h * 4) as usize], fonts: load_fonts(), listening: Some(2), message: tx("Shortcut for \"{}\" removed.", "\"{}\" kısayolu kaldırıldı.").replace("{}", settings::label("save")) };
     ui.render();
     let img = capture::Image { w, h, data: ui.buf.clone() };
     let _ = crate::output::save_png(&img, std::path::Path::new(path));
@@ -340,7 +359,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             WM_KEY_CAPTURED => ui.captured(wparam as u32, lparam as u32),
             WM_KEYDOWN if wparam == 0x1B && ui.listening.is_none() => close = true,
             WM_ACTIVATE if wparam & 0xFFFF == 0 => {
-                // Pencere arka plana geçti: dinlemeyi bırak ki kanca tuşları yutmasın.
+                // The window went to the background: stop listening so the hook does not swallow keys.
                 if ui.listening.is_some() {
                     ui.stop_listening();
                     ui.render();

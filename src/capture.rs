@@ -1,5 +1,5 @@
-//! Ekran yakalama ve monitör bilgisi. Bütün koordinatlar fiziksel piksel,
-//! sanal masaüstü uzayında (ikinci monitör soldaysa x negatif olur).
+//! Screen capture and monitor information. All coordinates are physical pixels in
+//! virtual-desktop space (x is negative when a second monitor sits to the left).
 
 use std::ptr::null_mut;
 use windows_sys::Win32::Foundation::{LPARAM, POINT, RECT};
@@ -37,7 +37,7 @@ pub struct Monitor {
     pub primary: bool,
 }
 
-/// BGRA, yukarıdan aşağı, alfa her zaman 255.
+/// BGRA, top-down, alpha always 255.
 pub struct Image {
     pub w: i32,
     pub h: i32,
@@ -63,7 +63,7 @@ unsafe extern "system" fn enum_proc(hmon: HMONITOR, _: HDC, _: *mut RECT, lp: LP
     }
 }
 
-/// Monitörler soldan sağa, sonra yukarıdan aşağı sıralı döner.
+/// Monitors are returned left to right, then top to bottom.
 pub fn monitors() -> Vec<Monitor> {
     let mut list: Vec<Monitor> = Vec::new();
     unsafe {
@@ -90,7 +90,7 @@ pub fn cursor_pos() -> (i32, i32) {
     (p.x, p.y)
 }
 
-/// Verilen sanal masaüstü dikdörtgenini yakalar.
+/// Captures the given virtual-desktop rectangle.
 pub fn capture(area: Rect) -> Option<Image> {
     if area.w <= 0 || area.h <= 0 {
         return None;
@@ -101,7 +101,7 @@ pub fn capture(area: Rect) -> Option<Image> {
         let mut bi: BITMAPINFO = std::mem::zeroed();
         bi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
         bi.bmiHeader.biWidth = area.w;
-        bi.bmiHeader.biHeight = -area.h; // yukarıdan aşağı
+        bi.bmiHeader.biHeight = -area.h; // top-down
         bi.bmiHeader.biPlanes = 1;
         bi.bmiHeader.biBitCount = 32;
         let mut bits: *mut core::ffi::c_void = null_mut();

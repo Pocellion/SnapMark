@@ -1,11 +1,12 @@
-//! Yakalama overlay'i: dondurulmuş ekran görüntüsü üzerinde bölge seçimi,
-//! işaretleme araçları ve çıktı (pano / PNG / dosya yolu).
+//! The capture overlay: region selection, annotation tools and output (clipboard / PNG /
+//! file path) on top of a frozen screenshot.
 //!
-//! Koordinat kuralı: bu dosyadaki her şey "pencere koordinatı"dır, yani yakalanan
-//! alanın sol üst köşesi (0,0). Sanal masaüstü koordinatına tek dönüşüm `open`
-//! içinde, monitör dikdörtgenleri alan başlangıcına göre kaydırılırken yapılır.
+//! Coordinate rule: everything in this file is in "window coordinates", where the top-left
+//! corner of the captured area is (0,0). The only conversion from virtual-desktop coordinates
+//! happens in `build`, where monitor rectangles are shifted by the area origin.
 
 use crate::capture::{self, Image, Monitor, Rect};
+use crate::lang::tx;
 use crate::output::{self, wide};
 use crate::settings::{self, Settings, log};
 use fontdue::Font;
@@ -55,7 +56,7 @@ enum Shape {
     Arrow { a: (f32, f32), b: (f32, f32), color: [u8; 3], width: f32 },
     Rect { a: (f32, f32), b: (f32, f32), color: [u8; 3], width: f32 },
     Text { x: f32, y: f32, text: String, color: [u8; 3], size: f32 },
-    /// Numara damgası: (x, y) merkezli, r yarıçaplı daire içinde n.
+    /// Number stamp: n inside a circle of radius r centred on (x, y).
     Number { x: f32, y: f32, n: u32, color: [u8; 3], r: f32 },
 }
 
@@ -101,13 +102,13 @@ struct Overlay {
     pending_surrogate: Option<u16>,
     mouse: (i32, i32),
     hover: Option<Btn>,
-    /// Kalınlık değişince imleçteki px etiketi bu ana kadar gösterilir.
+    /// After a thickness change, the px label at the cursor is shown until this instant.
     hint_until: Option<std::time::Instant>,
-    /// Kullanıcı araç çubuğunu sürüklediyse sol üst köşesi; yoksa otomatik yerleşim.
+    /// Top-left corner of the toolbar if the user dragged it; otherwise it is placed automatically.
     bar_pos: Option<(i32, i32)>,
-    /// Çubuk seçimin içine yerleşmek zorundaysa hangi monitörde duracağını belirleyen nokta.
+    /// The point that decides which monitor the toolbar uses when it has to sit inside the selection.
     bar_anchor: (i32, i32),
-    /// Ayarlardan gelen kısayollar: (modifier bayrakları, tuş kodu, eylem kimliği).
+    /// Shortcuts from the settings: (modifier flags, key code, action id).
     binds: Vec<(u32, u32, &'static str)>,
     keys: Settings,
     auto_save: bool,
@@ -146,7 +147,7 @@ pub(crate) fn load_fonts() -> Rc<Fonts> {
     })
 }
 
-/// Yazı tiplerini önceden yükler ki ilk yakalama gecikmesin.
+/// Loads the fonts up front so the first capture is not delayed.
 pub fn preload() {
     load_fonts();
 }
@@ -163,7 +164,7 @@ fn build(full: bool, s: &Settings) -> Option<(Box<Overlay>, Rect)> {
         _ => vs,
     };
     let Some(base) = capture::capture(area) else {
-        log("yakalama basarisiz");
+        log("capture failed");
         return None;
     };
     let dimmed: Vec<u8> = base.data.iter().map(|&c| (c as u16 * 115 / 255) as u8).collect();
@@ -217,8 +218,8 @@ fn build(full: bool, s: &Settings) -> Option<(Box<Overlay>, Rect)> {
     Some((overlay, area))
 }
 
-/// Geliştirme testi: pencere açmadan örnek bir seçim ve her araçtan bir şekille
-/// kareyi çizer, hem ekran karesini hem de çıktı görüntüsünü PNG'ye yazar.
+/// Development test: without opening a window, draws a frame with a sample selection and one
+/// shape per tool, then writes both the screen frame and the output image to PNG files.
 pub fn render_test(frame_path: &str, out_path: &str, s: &Settings) {
     let Some((mut o, _)) = build(false, s) else { return };
     let (w, h) = (o.w as f32, o.h as f32);
@@ -234,7 +235,7 @@ pub fn render_test(frame_path: &str, out_path: &str, s: &Settings) {
         Shape::Arrow { a: (x + 60.0, y + 330.0), b: (x + 300.0, y + 200.0), color: c[0], width: 5.0 },
         Shape::Rect { a: (x + 360.0, y + 50.0), b: (x + 700.0, y + 180.0), color: c[2], width: 3.0 },
         Shape::Marker { pts: vec![(x + 360.0, y + 240.0), (x + 700.0, y + 240.0)], color: marker_color(c[1]), width: 21.0 },
-        Shape::Text { x: x + 360.0, y: y + 280.0, text: "ğüşıöç ĞÜŞİÖÇ\nikinci satır".into(), color: c[0], size: 22.0 },
+        Shape::Text { x: x + 360.0, y: y + 280.0, text: "ğüşıöç ĞÜŞİÖÇ\nsecond line".into(), color: c[0], size: 22.0 },
     ];
     o.shapes.push(Shape::Number { x: x + 420.0, y: y + 110.0, n: 1, color: c[0], r: 13.5 });
     o.shapes.push(Shape::Number { x: x + 520.0, y: y + 110.0, n: 2, color: c[1], r: 13.5 });
@@ -284,7 +285,7 @@ pub fn open(full: bool, s: &Settings) {
             null(),
         );
         if hwnd.is_null() {
-            log("overlay penceresi olusturulamadi");
+            log("could not create the overlay window");
             return;
         }
         let ptr = Box::into_raw(overlay);
@@ -297,10 +298,10 @@ pub fn open(full: bool, s: &Settings) {
     }
 }
 
-/// Overlay'i öne getirip klavye odağını alır. Kısayol klavye kancasından geldiğinde (özellikle
-/// Ctrl gibi bir tuş öndeki uygulamaya gitmişse) Windows düz SetForegroundWindow çağrısını
-/// reddedebiliyor; o zaman Esc/Enter overlay'e ulaşmaz. Önce öndeki pencerenin giriş kuyruğuna
-/// bağlanmayı, olmazsa boş bir tuş basışı gönderip yeniden denemeyi kullanıyoruz.
+/// Brings the overlay to the front and takes keyboard focus. When the shortcut comes from the
+/// keyboard hook (especially if a key such as Ctrl went to the foreground app), Windows can
+/// refuse a plain SetForegroundWindow call, and Esc/Enter then never reach the overlay. We first
+/// attach to the foreground window's input queue, and failing that send an empty keystroke and retry.
 unsafe fn take_focus(hwnd: HWND) {
     use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::keybd_event;
@@ -317,20 +318,20 @@ unsafe fn take_focus(hwnd: HWND) {
             }
         }
         if GetForegroundWindow() != hwnd {
-            // 0xFF hiçbir tuşa atanmamış sanal tuş kodu: yalnızca "son girişi biz aldık" hakkını verir.
+            // 0xFF is a virtual-key code assigned to no key: it only grants the "we received the last input" right.
             keybd_event(0xFF, 0, 0, 0);
             keybd_event(0xFF, 0, 2, 0);
             SetForegroundWindow(hwnd);
         }
         if GetForegroundWindow() != hwnd {
-            log("overlay klavye odagini alamadi");
+            log("the overlay could not take keyboard focus");
         }
         SetFocus(hwnd);
     }
 }
 
 // ---------------------------------------------------------------------------
-// Piksel yardımcıları (BGRA tampon)
+// Pixel helpers (BGRA buffer)
 // ---------------------------------------------------------------------------
 
 pub(crate) fn fill_rect(buf: &mut [u8], bw: i32, bh: i32, r: Rect, rgb: [u8; 3], alpha: u8) {
@@ -391,7 +392,7 @@ fn line_metrics(font: &Font, size: f32) -> (f32, f32) {
     }
 }
 
-/// (x, y) metnin sol üst köşesi. '\n' satır atlar.
+/// (x, y) is the top-left corner of the text. '\n' starts a new line.
 pub(crate) fn draw_text(buf: &mut [u8], bw: i32, bh: i32, font: &Font, text: &str, x: f32, y: f32, size: f32, rgb: [u8; 3]) {
     let (ascent, line_h) = line_metrics(font, size);
     let mut pen_x = x;
@@ -410,7 +411,7 @@ pub(crate) fn draw_text(buf: &mut [u8], bw: i32, bh: i32, font: &Font, text: &st
     }
 }
 
-/// Metnin genişliği, yüksekliği ve son satırın bitiş x'i ile üst y'si (imleç için).
+/// Width and height of the text, plus the end x and top y of its last line (for the caret).
 pub(crate) fn measure_text(font: &Font, text: &str, size: f32) -> (f32, f32, f32, f32) {
     let (_, line_h) = line_metrics(font, size);
     let mut max_w = 0f32;
@@ -429,7 +430,7 @@ pub(crate) fn measure_text(font: &Font, text: &str, size: f32) -> (f32, f32, f32
     (max_w, lines as f32 * line_h, cur, (lines - 1) as f32 * line_h)
 }
 
-/// tiny-skia tamponu RGBA sanır; bizimki BGRA olduğu için kırmızı ile maviyi değiştiriyoruz.
+/// tiny-skia assumes an RGBA buffer; ours is BGRA, so red and blue are swapped.
 pub(crate) fn paint(rgb: [u8; 3], alpha: u8) -> Paint<'static> {
     let mut p = Paint::default();
     p.set_color_rgba8(rgb[2], rgb[1], rgb[0], alpha);
@@ -492,7 +493,7 @@ fn draw_arrow(pm: &mut PixmapMut, a: (f32, f32), b: (f32, f32), p: &Paint, width
     }
 }
 
-/// Bir şekli, (ox, oy) kadar kaydırarak verilen tampona çizer.
+/// Draws a shape into the given buffer, shifted by (ox, oy).
 fn draw_shape(buf: &mut [u8], bw: i32, bh: i32, shape: &Shape, ox: f32, oy: f32, fonts: &Fonts) {
     if let Shape::Text { x, y, text, color, size } = shape {
         if let Some(font) = &fonts.ui {
@@ -506,7 +507,7 @@ fn draw_shape(buf: &mut [u8], bw: i32, bh: i32, shape: &Shape, ox: f32, oy: f32,
             if let Some(p) = PathBuilder::from_circle(cx, cy, *r) {
                 let id = Transform::identity();
                 pm.fill_path(&p, &paint(*color, 255), FillRule::Winding, id, None);
-                // Beyaz halka: damga her zeminde seçilsin.
+                // White ring, so the stamp stands out on any background.
                 pm.stroke_path(&p, &paint([255, 255, 255], 255), &round_stroke((r * 0.14).max(1.0)), id, None);
             }
         }
@@ -530,7 +531,7 @@ fn draw_shape(buf: &mut [u8], bw: i32, bh: i32, shape: &Shape, ox: f32, oy: f32,
         }
         Shape::Marker { pts, color, width } => {
             if let Some(path) = poly_path(pts) {
-                // Yarı saydam tek geçiş: hem açık hem koyu zeminde görünür, alttaki yazı okunur.
+                // One semi-transparent pass: visible on light and dark backgrounds, text underneath stays readable.
                 let p = paint(*color, 105);
                 let stroke = Stroke { width: *width, line_cap: LineCap::Butt, line_join: LineJoin::Round, ..Default::default() };
                 pm.stroke_path(&path, &p, &stroke, tf, None);
@@ -560,40 +561,40 @@ fn marker_color(c: [u8; 3]) -> [u8; 3] {
 }
 
 // ---------------------------------------------------------------------------
-// Araç çubuğu
+// Toolbar
 // ---------------------------------------------------------------------------
 
 struct Bar {
     rect: Rect,
-    /// Sol uçtaki sürükleme tutamağı.
+    /// The drag grip at the left end.
     grip: Rect,
     buttons: Vec<(Rect, Btn)>,
     scale: f32,
 }
 
-/// Düğmenin adı ve ayarlardaki kısayolunun kimliği.
+/// The button's name and the id of its shortcut in the settings.
 fn tooltip(btn: Btn) -> (&'static str, &'static str) {
     match btn {
-        Btn::Tool(Tool::Pen) => ("Kalem", "pen"),
-        Btn::Tool(Tool::Line) => ("Çizgi", "line"),
-        Btn::Tool(Tool::Arrow) => ("Ok", "arrow"),
-        Btn::Tool(Tool::Rect) => ("Dikdörtgen", "rect"),
-        Btn::Tool(Tool::Marker) => ("Fosforlu kalem", "marker"),
-        Btn::Tool(Tool::Text) => ("Yazı", "text"),
-        Btn::Tool(Tool::Number) => ("Numara damgası", "number"),
+        Btn::Tool(Tool::Pen) => (tx("Pen", "Kalem"), "pen"),
+        Btn::Tool(Tool::Line) => (tx("Line", "Çizgi"), "line"),
+        Btn::Tool(Tool::Arrow) => (tx("Arrow", "Ok"), "arrow"),
+        Btn::Tool(Tool::Rect) => (tx("Rectangle", "Dikdörtgen"), "rect"),
+        Btn::Tool(Tool::Marker) => (tx("Highlighter", "Fosforlu kalem"), "marker"),
+        Btn::Tool(Tool::Text) => (tx("Text", "Yazı"), "text"),
+        Btn::Tool(Tool::Number) => (tx("Number stamp", "Numara damgası"), "number"),
         Btn::Tool(Tool::None) => ("", ""),
-        Btn::Color(_) => ("Renk", ""),
-        Btn::Thickness => ("Kalınlık", ""),
-        Btn::Undo => ("Geri al", "undo"),
-        Btn::Redo => ("Yinele", "redo"),
-        Btn::CopyPath => ("Kaydet ve dosya yolunu kopyala", "copy_path"),
-        Btn::Save => ("Kaydet", "save"),
-        Btn::Copy => ("Panoya kopyala", "copy"),
-        Btn::Close => ("Kapat", ""),
+        Btn::Color(_) => (tx("Colour", "Renk"), ""),
+        Btn::Thickness => (tx("Thickness", "Kalınlık"), ""),
+        Btn::Undo => (tx("Undo", "Geri al"), "undo"),
+        Btn::Redo => (tx("Redo", "Yinele"), "redo"),
+        Btn::CopyPath => (tx("Save and copy file path", "Kaydet ve dosya yolunu kopyala"), "copy_path"),
+        Btn::Save => (tx("Save", "Kaydet"), "save"),
+        Btn::Copy => (tx("Copy to clipboard", "Panoya kopyala"), "copy"),
+        Btn::Close => (tx("Close", "Kapat"), ""),
     }
 }
 
-/// (ikon yazı tipindeki glif, glif yoksa kullanılacak harf)
+/// (glyph in the icon font, letter to use when the glyph is missing)
 fn glyph(btn: Btn) -> Option<(char, &'static str)> {
     Some(match btn {
         Btn::Tool(Tool::Pen) => ('\u{E70F}', "P"),
@@ -630,8 +631,8 @@ impl Overlay {
         self.hint_until.map(|t| std::time::Instant::now() < t).unwrap_or(false)
     }
 
-    /// Seçili aracın (x, y) noktasında çizeceği gerçek kalınlık, ekran pikseli olarak.
-    /// Yazı aracında yazı boyutunu verir.
+    /// The real thickness the selected tool will draw at (x, y), in screen pixels.
+    /// For the text tool it is the text size.
     fn stroke_px(&self, x: i32, y: i32) -> f32 {
         let scale = self.scale_at(x, y);
         match self.tool {
@@ -642,8 +643,8 @@ impl Overlay {
         }
     }
 
-    /// İmleçte kalınlık önizlemesi gösterilecek mi: çizim aracı seçiliyken seçimin içinde,
-    /// ya da kalınlık az önce değiştiyse her yerde.
+    /// Whether to show the thickness preview at the cursor: inside the selection while a drawing
+    /// tool is active, or anywhere if the thickness has just changed.
     fn preview_visible(&self) -> bool {
         let (x, y) = self.mouse;
         if !matches!(self.drag, Drag::None) || self.text_edit.is_some() || self.over_bar(x, y) || !self.bounds().contains(x, y) {
@@ -666,7 +667,7 @@ impl Overlay {
                 if let Some(p) = PathBuilder::from_circle(cx, cy, radius) {
                     pm.fill_path(&p, &paint(self.color, 150), FillRule::Winding, id, None);
                 }
-                // Her zeminde seçilsin diye koyu ve açık iki halka.
+                // A dark and a light ring, so it stands out on any background.
                 if let Some(p) = PathBuilder::from_circle(cx, cy, radius + 1.5) {
                     pm.stroke_path(&p, &paint([20, 20, 22], 200), &round_stroke(1.0), id, None);
                 }
@@ -686,7 +687,7 @@ impl Overlay {
                 let off = radius.ceil() as i32 + (10.0 * scale) as i32;
                 let mut lx = x + off;
                 let mut ly = y + off;
-                // Etiket imlecin bulunduğu monitörden taşmasın.
+                // Keep the label inside the monitor under the cursor.
                 if let Some(m) = self.monitor_at(x, y) {
                     if lx + lw > m.rect.right() {
                         lx = x - off - lw;
@@ -701,7 +702,7 @@ impl Overlay {
         }
     }
 
-    /// Kalınlık değişti: imleçte px etiketini bir süre göster.
+    /// The thickness changed: show the px label at the cursor for a while.
     fn show_hint(&mut self) {
         self.hint_until = Some(std::time::Instant::now() + std::time::Duration::from_millis(1400));
         if !self.hwnd.is_null() {
@@ -728,7 +729,7 @@ impl Overlay {
         items.extend([Some(Btn::Undo), Some(Btn::Redo), None]);
         items.extend([Some(Btn::CopyPath), Some(Btn::Save), Some(Btn::Copy), Some(Btn::Close)]);
 
-        // Ölçeğe göre boyutlar: (düğme, renk, ayraç, iç boşluk, tutamaç, genişlik, yükseklik)
+        // Sizes for a scale: (button, colour, separator, padding, grip, width, height)
         let sizes = |scale: f32| {
             let b = (30.0 * scale).round() as i32;
             let sw = (22.0 * scale).round() as i32;
@@ -749,8 +750,8 @@ impl Overlay {
         };
         let mon_of = |x: i32, y: i32| self.monitor_at(x, y).map(|m| (m.rect, m.dpi as f32 / 96.0));
 
-        // 1) Kullanıcı sürüklediyse onun konumu. 2) Seçimin altına ya da üstüne sığıyorsa oraya,
-        // sağ kenara hizalı. 3) Sığmıyorsa (tam ekran gibi) imlecin olduğu monitörün üst ortasına.
+        // 1) Where the user dragged it, if they did. 2) Below or above the selection when it fits,
+        // aligned to the right edge. 3) Otherwise (e.g. full screen) top centre of the cursor's monitor.
         let (mrect, scale, x, y) = if let Some((px, py)) = self.bar_pos {
             let (mrect, scale) = mon_of(px, py).unwrap_or((self.bounds(), 1.0));
             (mrect, scale, px, py)
@@ -773,7 +774,7 @@ impl Overlay {
             }
         };
         let (b, sw, sep, pad, grip, width, height) = sizes(scale);
-        // Çubuk bulunduğu monitörün (o da yoksa yakalanan alanın) dışına taşmasın.
+        // Keep the toolbar inside its monitor (or inside the captured area if there is none).
         let x = x.min(mrect.right() - width).max(mrect.x);
         let y = y.min(mrect.bottom() - height).max(mrect.y);
 
@@ -801,7 +802,7 @@ impl Overlay {
         self.layout_bar().map(|b| b.rect.contains(x, y)).unwrap_or(false)
     }
 
-    /// Tutamaç bayrakları: 1 = sol, 2 = sağ, 4 = üst, 8 = alt.
+    /// Handle flags: 1 = left, 2 = right, 4 = top, 8 = bottom.
     fn hit_handle(&self, x: i32, y: i32) -> Option<u8> {
         let sel = self.sel?;
         let t = (6.0 * self.scale_at(x, y)).round() as i32;
@@ -825,7 +826,7 @@ impl Overlay {
         if h == 0 { None } else { Some(h) }
     }
 
-    /// Seçimin içeriği: taban görüntü + şekiller. Çıktı da bu fonksiyondan üretilir.
+    /// The content of the selection: base image plus shapes. The output is produced here too.
     fn compose(&self, sel: Rect, live: bool) -> Image {
         let (w, h) = (sel.w as usize, sel.h as usize);
         let mut data = vec![0u8; w * h * 4];
@@ -874,7 +875,7 @@ impl Overlay {
             let outer = Rect { x: sel.x - 1, y: sel.y - 1, w: sel.w + 2, h: sel.h + 2 };
             frame_rect(&mut frame, bw, bh, outer, 1, [255, 255, 255]);
 
-            // Tutamaçlar
+            // Handles
             let hs = (3.0 * scale).round() as i32;
             let xs = [sel.x - 1, sel.x + sel.w / 2, sel.right()];
             let ys = [sel.y - 1, sel.y + sel.h / 2, sel.bottom()];
@@ -889,7 +890,7 @@ impl Overlay {
                 }
             }
 
-            // Boyut etiketi
+            // Size label
             if let Some(font) = &self.fonts.ui {
                 let label = format!("{} × {}", sel.w, sel.h);
                 let size = 13.0 * scale;
@@ -906,7 +907,7 @@ impl Overlay {
                 draw_text(&mut frame, bw, bh, font, &label, (lx + pad) as f32, ly as f32 + pad as f32 * 0.5, size, [255, 255, 255]);
             }
         } else if let Some(font) = &self.fonts.ui {
-            // İpucu: imlecin (ya da ana ekranın) olduğu monitörün üst ortasında.
+            // Hint: top centre of the monitor under the cursor (or the primary one).
             let (cx, cy) = self.mouse;
             let mon = self
                 .monitor_at(cx, cy)
@@ -916,9 +917,9 @@ impl Overlay {
                 let scale = m.dpi as f32 / 96.0;
                 let all = self.keys.key("select_all");
                 let text = if all.is_empty() {
-                    "Bölge seçmek için sürükleyin   ·   Esc: iptal".to_string()
+                    tx("Drag to select a region   ·   Esc: cancel", "Bölge seçmek için sürükleyin   ·   Esc: iptal").to_string()
                 } else {
-                    format!("Bölge seçmek için sürükleyin   ·   {all}: tümü   ·   Esc: iptal")
+                    tx("Drag to select a region   ·   {}: whole area   ·   Esc: cancel", "Bölge seçmek için sürükleyin   ·   {}: tümü   ·   Esc: iptal").replace("{}", &all)
                 };
                 let text = text.as_str();
                 let size = 14.0 * scale;
@@ -953,7 +954,7 @@ impl Overlay {
             let id = Transform::identity();
             let r = bar.rect;
             let (rx, ry, rw, rh) = (r.x as f32, r.y as f32, r.w as f32, r.h as f32);
-            // Gölge: çubuk, altındaki görüntüden ayrışsın.
+            // Shadow, so the toolbar separates from the image underneath.
             for i in (1..=5).rev() {
                 let e = i as f32 * 1.6 * s;
                 if let Some(p) = rounded_rect(rx - e, ry - e + 2.0 * s, rw + e * 2.0, rh + e * 2.0, 7.0 * s + e) {
@@ -964,7 +965,7 @@ impl Overlay {
                 pm.fill_path(&p, &paint([32, 33, 38], 255), FillRule::Winding, id, None);
                 pm.stroke_path(&p, &paint([255, 255, 255], 110), &round_stroke(1.0_f32.max(s)), id, None);
             }
-            // Sürükleme tutamağı: iki sütun nokta.
+            // Drag grip: two columns of dots.
             let g = bar.grip;
             for col in 0..2 {
                 for row in 0..3 {
@@ -1030,7 +1031,7 @@ impl Overlay {
                 }
             }
         }
-        // Glif ikonlar ve ipucu, yazı tipi rasterleyicisiyle
+        // Glyph icons and the tooltip, drawn with the font rasteriser
         for (rect, btn) in &bar.buttons {
             let Some((ch, fallback)) = glyph(*btn) else { continue };
             let size = 15.0 * s;
@@ -1056,7 +1057,7 @@ impl Overlay {
                 let (name, id) = tooltip(btn);
                 let key = self.keys.key(id);
                 let text = match btn {
-                    Btn::Thickness => format!("Kalınlık: {} px (fare tekerleği)", self.thickness.round() as i32),
+                    Btn::Thickness => tx("Thickness: {} px (mouse wheel)", "Kalınlık: {} px (fare tekerleği)").replace("{}", &(self.thickness.round() as i32).to_string()),
                     Btn::Copy if key.is_empty() => format!("{name} (Enter)"),
                     Btn::Copy => format!("{name} ({key} / Enter)"),
                     Btn::Close => format!("{name} (Esc)"),
@@ -1082,7 +1083,7 @@ impl Overlay {
     }
 
     // -----------------------------------------------------------------------
-    // Etkileşim
+    // Interaction
     // -----------------------------------------------------------------------
 
     fn commit_text(&mut self) {
@@ -1147,7 +1148,7 @@ impl Overlay {
             return;
         }
         if let Some(bar) = self.layout_bar().filter(|b| b.rect.contains(x, y)) {
-            // Düğme dışındaki yerinden (tutamaç, boşluklar) tutulunca çubuk taşınır.
+            // Grabbing the toolbar anywhere but a button (grip, gaps) moves it.
             self.drag = Drag::MoveBar { dx: x - bar.rect.x, dy: y - bar.rect.y };
             unsafe { SetCapture(self.hwnd) };
             return;
@@ -1259,7 +1260,7 @@ impl Overlay {
         unsafe { ReleaseCapture() };
         match std::mem::replace(&mut self.drag, Drag::None) {
             Drag::NewSel { ax, ay } => {
-                // Sürüklemeden tıklama: seçimi kaldır.
+                // A click without a drag removes the selection.
                 if (ax - x).abs() < 4 && (ay - y).abs() < 4 {
                     self.sel = None;
                 }
@@ -1294,7 +1295,7 @@ impl Overlay {
         let alt = unsafe { GetKeyState(0x12) } < 0;
         let editing = self.text_edit.is_some();
         if std::env::var_os("SNAPMARK_DEBUG").is_some() {
-            log(&format!("tus: vk={vk:#x} ctrl={ctrl} shift={shift} sel={:?}", self.sel));
+            log(&format!("key: vk={vk:#x} ctrl={ctrl} shift={shift} sel={:?}", self.sel));
         }
         match vk {
             0x1B => {
@@ -1344,7 +1345,7 @@ impl Overlay {
                     | (if shift { settings::MOD_SHIFT } else { 0 })
                     | (if alt { settings::MOD_ALT } else { 0 });
                 let Some(id) = self.binds.iter().find(|b| b.1 == vk && b.0 == mods).map(|b| b.2) else { return };
-                // Yazı yazılırken Ctrl/Alt içermeyen kısayollar harf olarak yazıya gider.
+                // While typing text, shortcuts without Ctrl/Alt go into the text as letters.
                 if editing && mods & (settings::MOD_CONTROL | settings::MOD_ALT) == 0 {
                     return;
                 }
@@ -1417,7 +1418,7 @@ impl Overlay {
             return;
         }
         let img = self.compose(sel, false);
-        // Pencereyi hemen gizle: PNG kodlama sürerken ekran donuk kalmasın.
+        // Hide the window right away so the screen is not frozen while the PNG is encoded.
         unsafe { ShowWindow(self.hwnd, SW_HIDE) };
         self.closing = true;
         let started = std::time::Instant::now();
@@ -1427,12 +1428,12 @@ impl Overlay {
         match action {
             Btn::Copy => {
                 if !output::copy_image(self.hwnd, &img, png.as_deref().ok()) {
-                    crate::notify("SnapMark", "Panoya kopyalanamadı.");
-                    log("panoya kopyalama basarisiz");
+                    crate::notify("SnapMark", tx("Could not copy to the clipboard.", "Panoya kopyalanamadı."));
+                    log("copying to the clipboard failed");
                 }
                 if self.auto_save {
                     if let Err(e) = png.as_deref().map_err(|e| e.clone()).and_then(save) {
-                        log(&format!("otomatik kayit basarisiz: {e}"));
+                        log(&format!("automatic save failed: {e}"));
                     }
                 }
             }
@@ -1441,18 +1442,18 @@ impl Overlay {
                     let p = path.display().to_string();
                     if action == Btn::CopyPath {
                         output::copy_text(self.hwnd, &p);
-                        crate::notify("Dosya yolu kopyalandı", &p);
+                        crate::notify(tx("File path copied", "Dosya yolu kopyalandı"), &p);
                     } else {
-                        crate::notify("Kaydedildi", &p);
+                        crate::notify(tx("Saved", "Kaydedildi"), &p);
                     }
                 }
                 Err(e) => {
-                    crate::notify("SnapMark", &format!("Kaydedilemedi: {e}"));
-                    log(&format!("kayit basarisiz: {e}"));
+                    crate::notify("SnapMark", &format!("{}: {e}", tx("Could not save", "Kaydedilemedi")));
+                    log(&format!("save failed: {e}"));
                 }
             },
         }
-        log(&format!("cikti {}x{} {} ms", img.w, img.h, started.elapsed().as_millis()));
+        log(&format!("output {}x{} {} ms", img.w, img.h, started.elapsed().as_millis()));
     }
 
     fn cursor(&self) -> *const u16 {
@@ -1550,7 +1551,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             _ => return DefWindowProcW(hwnd, msg, wparam, lparam),
         }
         if o.closing {
-            // Pencereyi yok etmeden önce işaretçiyi sıfırla ki iç içe gelen mesajlar duruma dokunmasın.
+            // Clear the pointer before destroying the window so nested messages cannot touch the state.
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
             let state = Box::from_raw(ptr);
             ReleaseCapture();

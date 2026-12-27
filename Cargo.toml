@@ -1,6 +1,6 @@
 [package]
 name = "snapmark"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 
 [dependencies]
@@ -14,6 +14,7 @@ tiny-skia = { version = "0.12.0", default-features = false, features = ["std", "
 version = "0.59"
 features = [
     "Win32_Foundation",
+    "Win32_Globalization",
     "Win32_Graphics_Gdi",
     "Win32_Security",
     "Win32_System_Com",
@@ -29,7 +30,7 @@ features = [
     "Win32_UI_WindowsAndMessaging",
 ]
 
-# Hız için optimize (sürükleme ve PNG kodlama akıcı olsun); LTO, strip ve panic=abort exe'yi küçük tutar.
+# Optimised for speed (smooth dragging and PNG encoding); LTO, strip and panic=abort keep the exe small.
 [profile.release]
 opt-level = 3
 lto = true
@@ -37,6 +38,6 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
-# Debug derlemede piksel döngüleri çok yavaş kalmasın.
+# Keep the pixel loops from being too slow in debug builds.
 [profile.dev]
 opt-level = 1

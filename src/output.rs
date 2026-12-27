@@ -1,4 +1,4 @@
-//! PNG yazma ve pano işlemleri.
+//! PNG encoding and clipboard access.
 
 use crate::capture::Image;
 use std::path::Path;
@@ -28,7 +28,7 @@ pub fn encode_png(img: &Image) -> Result<Vec<u8>, String> {
         let mut enc = png::Encoder::new(&mut bytes, img.w as u32, img.h as u32);
         enc.set_color(png::ColorType::Rgba);
         enc.set_depth(png::BitDepth::Eight);
-        // Tam ekran görüntülerde bekleme olmasın: hızlı sıkıştırma.
+        // Fast compression, so full-screen images do not make the user wait.
         enc.set_compression(png::Compression::Fast);
         let mut writer = enc.write_header().map_err(|e| e.to_string())?;
         writer.write_image_data(&to_rgba(img)).map_err(|e| e.to_string())?;
@@ -70,7 +70,7 @@ unsafe fn set_data(format: u32, bytes: &[u8]) -> bool {
 }
 
 fn open_clipboard(owner: HWND) -> bool {
-    // Pano başka bir uygulamada kısa süre kilitli olabilir; birkaç kez dene.
+    // Another app may hold the clipboard briefly; retry a few times.
     for _ in 0..10 {
         if unsafe { OpenClipboard(owner) } != 0 {
             return true;
@@ -80,13 +80,13 @@ fn open_clipboard(owner: HWND) -> bool {
     false
 }
 
-/// Görüntüyü panoya hem CF_DIB hem "PNG" biçiminde koyar.
+/// Puts the image on the clipboard as both CF_DIB and the "PNG" format.
 pub fn copy_image(owner: HWND, img: &Image, png_bytes: Option<&[u8]>) -> bool {
     let row = img.w as usize * 4;
     let mut dib = Vec::with_capacity(40 + img.data.len());
     dib.extend_from_slice(&40u32.to_le_bytes());
     dib.extend_from_slice(&img.w.to_le_bytes());
-    dib.extend_from_slice(&img.h.to_le_bytes()); // pozitif: aşağıdan yukarı
+    dib.extend_from_slice(&img.h.to_le_bytes()); // positive: bottom-up
     dib.extend_from_slice(&1u16.to_le_bytes());
     dib.extend_from_slice(&32u16.to_le_bytes());
     dib.extend_from_slice(&0u32.to_le_bytes()); // BI_RGB
@@ -127,7 +127,7 @@ pub fn copy_text(owner: HWND, text: &str) -> bool {
     }
 }
 
-/// Kayıt klasöründe "SnapMark_YYYY-AA-GG_SS-DD-SS.png" biçiminde, çakışmayan bir dosya yolu üretir.
+/// Builds a non-clashing file path in the save folder: "SnapMark_YYYY-MM-DD_HH-MM-SS.png".
 pub fn timestamped_path(dir: &Path) -> std::path::PathBuf {
     let t = unsafe {
         let mut t = std::mem::zeroed();

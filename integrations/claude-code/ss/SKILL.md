@@ -1,70 +1,71 @@
 ---
 name: ss
-description: SnapMark ekran görüntülerini okur ya da o an ekranı yakalar. Kullanıcı "ss", "/ss", "son ekran görüntüsü", "son ekran görüntüme bak", "son 3 ekran görüntüsü", "az önce çektiğim görüntü", "ekranıma bak", "ekranımda ne var", "ikinci monitöre bak", "take a screenshot", "look at my screen", "latest screenshot" dediğinde ya da görüntü yapıştırmadan ekrandaki bir şeye atıf yaptığında ("şuradaki buton", "1 numaralı yer") kullan.
+description: Reads SnapMark screenshots or captures the screen right now. Use when the user says "ss", "/ss", "latest screenshot", "look at my last screenshot", "the last 3 screenshots", "the one I just took", "look at my screen", "what's on my screen", "look at the second monitor", "take a screenshot", or in Turkish "son ekran görüntüsü", "son ekran görüntüme bak", "son 3 ekran görüntüsü", "az önce çektiğim görüntü", "ekranıma bak", "ekranımda ne var", "ikinci monitöre bak"; also when they refer to something on screen without pasting an image ("that button there", "the spot marked 1", "1 numaralı yer").
 ---
 
-# ss: SnapMark ekran görüntüleri
+# ss: SnapMark screenshots
 
-SnapMark, kullanıcının ekran görüntüsü alıp üzerine işaret koyduğu araçtır. Bu skill iki iş yapar:
-kullanıcının **zaten çektiği** görüntüleri okumak ve gerektiğinde ekranı **o an yakalamak**.
+SnapMark is the tool the user takes and annotates screenshots with. This skill does two things:
+read screenshots the user has **already taken**, and **capture the screen now** when needed.
 
-Yollar (kurulumda bu makineye göre ayarlanır):
+Paths (filled in for this machine at install time):
 
 - Exe: `{{SNAPMARK_EXE}}`
-- Kayıt klasörü: `{{SNAPMARK_DIR}}`
+- Save folder: `{{SNAPMARK_DIR}}`
 
-## Hangisini yapacağım
+## Which one to do
 
-| Kullanıcı ne dedi | Yapılacak |
+| What the user said | What to do |
 |---|---|
-| "son ekran görüntüsü", "az önce çektiğim", "ss", işaretli bir görüntüye atıf | Kayıtlı son görüntüyü oku |
-| "son 3 görüntü", "son çektiklerim" | Kayıtlı son N görüntüyü oku |
-| "ekranıma bak", "ekranımda ne var", "şu an ne görüyorsun" | Ekranı şimdi yakala |
+| "latest screenshot", "the one I just took", "ss", a reference to an annotated image | Read the latest saved image |
+| "the last 3 screenshots", "my recent ones" | Read the latest N saved images |
+| "look at my screen", "what's on my screen", "what do you see right now" | Capture the screen now |
 
-Emin değilsen önce kayıtlı son görüntüye bak: kullanıcı çoğunlukla işaretlediği bir görüntüyü
-kastediyor. Görüntü birkaç dakikadan eskiyse bunu söyle ve istersen ekranı şimdi yakalayabileceğini
-ekle.
+When unsure, look at the latest saved image first: the user usually means an image they annotated.
+If that image is more than a few minutes old, say so and add that you can capture the screen now.
 
-## Kayıtlı son görüntüleri okumak
+## Reading the latest saved images
 
-En yeni N dosyayı listele (N verilmediyse 1):
+List the newest N files (1 if N was not given):
 
 ```powershell
 Get-ChildItem "{{SNAPMARK_DIR}}" -Filter *.png | Sort-Object LastWriteTime -Descending | Select-Object -First 1 | ForEach-Object { "$($_.FullName)  $($_.LastWriteTime.ToString('HH:mm:ss'))" }
 ```
 
-Sonra her dosyayı Read aracıyla aç. Klasör boşsa ya da yoksa kullanıcıya SnapMark'la bir görüntü
-alıp kopyalamasını ya da kaydetmesini söyle (kopyalarken klasöre de kaydetme ayarı varsayılan olarak
-açıktır).
+Then open each file with the Read tool. If the folder is empty or missing, tell the user to take a
+screenshot with SnapMark and copy or save it (saving to the folder when copying is on by default).
 
-## Ekranı şimdi yakalamak
+## Capturing the screen now
 
-Önce monitörleri öğren (numara 1 = en soldaki):
+First list the monitors (number 1 is the leftmost):
 
 ```powershell
 & "{{SNAPMARK_EXE}}" --monitors
 ```
 
-Sonra yakala. Dosya adı verilmezse kayıt klasörüne zaman damgalı adla yazar ve yolu çıktıya basar:
+Then capture. Without a file name it writes to the save folder under a timestamped name and prints
+the path:
 
 ```powershell
 & "{{SNAPMARK_EXE}}" --capture --monitor 2
 ```
 
-Seçenekler: `--monitor N` tek monitör, `--cursor` imlecin olduğu monitör, hiçbiri verilmezse bütün
-monitörler tek görüntüde. İlk argüman bir dosya yolu olabilir: `--capture C:\gecici\ekran.png`.
-Çıktının ilk satırı dosya yolu, ikinci satırı boyuttur; dönüş kodu 0 değilse hata mesajı stderr'dedir.
-Yolu Read aracıyla aç.
+Options: `--monitor N` for one monitor, `--cursor` for the monitor under the cursor, and neither for
+all monitors in one image. The first argument may be a file path: `--capture C:\temp\screen.png`.
+The first line of output is the file path and the second is the size; a non-zero exit code means the
+error message is on stderr. Open the path with the Read tool.
 
-Kullanıcı hangi monitörü kastettiğini söylemediyse ve birden çok monitör varsa hepsini tek seferde
-yakalamak yerine ana monitörü (listede "ana" yazan) yakala; yetmezse diğerine bak. Bütün monitörlerin
-tek görüntüsü çok geniş olur ve yazılar okunmaz hâle gelir.
+If the user did not say which monitor they mean and there is more than one, capture the primary
+monitor (marked "primary" in the list) rather than all of them at once; look at the other one if
+that is not enough. A single image of all monitors is very wide and its text becomes unreadable.
 
-## Görüntüyü yorumlarken
+## Interpreting the image
 
-- Daire içindeki sayılar (1, 2, 3...) kullanıcının koyduğu **numara damgalarıdır**. Mesajında "1'deki",
-  "2 numara" dediğinde o damganın gösterdiği yeri kastediyor. Yanıtında da aynı numaralarla atıf yap.
-- Oklar, dikdörtgenler, fosforlu kalem ve görüntünün üstüne yazılmış renkli metin de kullanıcının
-  işaretidir, ekrandaki uygulamaya ait değildir.
-- Görüntüde kullanıcının kişisel içeriği (mesajlar, e-posta, başka pencereler) olabilir. Yalnızca
-  sorulan şeyle ilgili kısmı kullan; geri kalanını özetleme ya da başka yere aktarma.
+- Numbers inside circles (1, 2, 3...) are **number stamps** the user placed. When their message says
+  "the one at 1" or "number 2", they mean the spot that stamp marks. Refer to the same numbers in
+  your reply.
+- Arrows, rectangles, highlighter strokes and coloured text drawn over the image are also the user's
+  annotations, not part of the app on screen.
+- The image may contain the user's personal content (messages, email, other windows). Use only the
+  part that relates to the question; do not summarise the rest or pass it on.
+- Reply in the language the user is writing in.
