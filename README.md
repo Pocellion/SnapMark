@@ -94,7 +94,8 @@ and the other options in the tray menu. If you edit the file by hand, choose "Re
 the tray menu. When `save_dir` is empty, images go to
 `Pictures\SnapMark`.
 
-Version history: [CHANGELOG.md](CHANGELOG.md).
+Version history: [CHANGELOG.md](CHANGELOG.md). How the code is organised and why:
+[docs/architecture.md](docs/architecture.md).
 
 ## Building
 

@@ -4,12 +4,18 @@ The version number comes from the `version` field in `Cargo.toml`. It is shown o
 the tray menu, in the tray tooltip and in the Shortcuts window. Each version is published on GitHub
 under a `vX.Y.Z` tag.
 
+## Unreleased
+
+- Development command `--demo`, which renders the README screenshots over a sample background.
+
 ## 0.3.0
 
 - Interface language: English and Turkish. The app follows the Windows display language by default;
   switch it from the tray menu under "Language / Dil".
 - Command-line output (`--capture`, `--monitors`) is now always English.
 - Source comments, log messages, README and this changelog are in English.
+- Release builds no longer embed the build machine's source paths. The published exes of 0.1.0,
+  0.2.0 and 0.3.0 were rebuilt from their tags with this change.
 
 ## 0.2.0
 
