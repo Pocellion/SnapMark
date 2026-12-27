@@ -4,6 +4,17 @@ $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $env:Path += ";$env:USERPROFILE\.cargo\bin"
 
+# Rust embeds the absolute paths of source files in the exe (for panic messages), which would leak
+# this machine's user folder. Remap them to neutral names. The encoded form (0x1F-separated) is used
+# so that paths containing spaces still work.
+$remap = @(
+    "--remap-path-prefix=$env:USERPROFILE\.cargo=cargo",
+    "--remap-path-prefix=$env:USERPROFILE\.rustup=rustup",
+    "--remap-path-prefix=$root=snapmark",
+    "--remap-path-prefix=$env:USERPROFILE=home"
+)
+$env:CARGO_ENCODED_RUSTFLAGS = $remap -join [char]0x1f
+
 Push-Location $root
 try { cargo build --release; if ($LASTEXITCODE -ne 0) { throw "cargo build failed" } } finally { Pop-Location }
 
