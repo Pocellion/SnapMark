@@ -15,7 +15,11 @@ can switch it from the tray menu under **Language / Dil**.
 ## Download
 
 Get `SnapMark.exe` from the [Releases](../../releases/latest) page. There is nothing to install:
-put the file in any folder and run it.
+put the file in any folder and run it. If you turn on "Start with Windows", put it in its permanent
+folder first: moving the exe afterwards breaks the startup entry until you turn the option off and on.
+
+The exe is unsigned, so SmartScreen may warn the first time it runs ("More info" → "Run anyway").
+How to check the file you downloaded: [Security and verification](#security-and-verification).
 
 ## Usage
 
@@ -134,8 +138,42 @@ snapmark.exe --settings-test docs\shortcuts.png
 - Shortcuts that include PrtSc are caught with a low-level keyboard hook, so the Windows 11 Snipping
   Tool does not open as well.
 - The app is per-monitor DPI aware; captures are 1:1 pixels on monitors with different scaling.
-- The exe is unsigned, so SmartScreen warns the first time it runs on another computer
-  ("More info" → "Run anyway").
+
+## Security and verification
+
+**What the app does on your computer**
+
+- It has no networking code: no upload, telemetry or update check. This program will not transfer any
+  information to other networked systems unless specifically requested by the user or the person
+  installing or operating it.
+- It installs a low-level keyboard hook, which sees every key press, to catch shortcuts that include
+  PrtSc and to read a new shortcut in the Shortcuts window. Keys are compared with the shortcuts and
+  not stored. Only if you set the `SNAPMARK_DEBUG=1` environment variable, for troubleshooting, are
+  presses of the shortcut keys and keys pressed on the capture screen written to
+  `%APPDATA%\SnapMark\snapmark.log`, on your own computer.
+- It writes screenshots to the save folder and settings to `%APPDATA%\SnapMark`. The startup entry is
+  created only when you turn on "Start with Windows".
+
+**Check that the exe was built from this source**
+
+Releases after 0.3.0 are built by [GitHub Actions](.github/workflows/release.yml) and carry a signed
+build attestation. With the [GitHub CLI](https://cli.github.com):
+
+```powershell
+gh attestation verify SnapMark.exe --repo Pocellion/SnapMark
+```
+
+Versions 0.1.0 to 0.3.0 were built on the author's computer and have no attestation. For every
+version, the release page shows the file's SHA-256, which you can compare with:
+
+```powershell
+Get-FileHash .\SnapMark.exe -Algorithm SHA256
+```
+
+### Code signing policy
+
+Releases are not code-signed yet. Committer, reviewer and approver:
+[Pocellion](https://github.com/Pocellion).
 
 ## License
 

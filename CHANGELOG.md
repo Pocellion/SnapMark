@@ -6,6 +6,9 @@ under a `vX.Y.Z` tag.
 
 ## Unreleased
 
+- Releases are built by GitHub Actions and carry a build attestation, so anyone can check that the exe
+  comes from this source. See "Security and verification" in the README.
+- The exe has version information (file properties, Task Manager).
 - Development command `--demo`, which renders the README screenshots over a sample background.
 
 ## 0.3.0

@@ -25,7 +25,7 @@ blitted to the window.
 
 **Rust with the GNU toolchain, raw Win32 through `windows-sys`.**
 Why: the exe has to be handed to other people as a single small file with nothing to install. A
-self-contained .NET build is 60-70 MB; this is under 1 MB. The GNU toolchain was chosen over MSVC
+self-contained .NET build is 60-70 MB; this is about 1 MB. The GNU toolchain was chosen over MSVC
 because it needs no Visual Studio components. A GUI framework (winit, egui, iced) was ruled out for
 size.
 
@@ -74,14 +74,21 @@ frozen. It now takes about 50 ms.
 Why: size optimisation made dragging and PNG encoding slow. LTO, `strip` and `panic = "abort"` keep
 the exe small anyway.
 
-**The icon is embedded after the build with the Windows `UpdateResource` API (`build.ps1`).**
+**The icon and version information are embedded after the build with the Windows `UpdateResource` API (`build.ps1`).**
 Why: the rustup GNU toolchain has no resource compiler (`windres`), so the usual build-script crates
 cannot be used. A plain `cargo build` therefore produces an exe without an icon; the app then draws
-a fallback tray icon.
+a fallback tray icon. The version resource is assembled by hand in the script from the `Cargo.toml`
+version.
 
 **Release builds remap source paths (`build.ps1` sets `--remap-path-prefix`).**
 Why: Rust embeds absolute source paths in the exe for panic messages, which exposed the build
 machine's user folder in published files. Always build releases with `build.ps1`.
+
+**Published exes are built by GitHub Actions (`.github/workflows/release.yml`) and attested.**
+Why: people asked how they can trust the download. The attestation ties the exe to a commit of this
+repository, which a build from a private machine cannot do. The build job has read-only permissions;
+only the separate release job, which runs no project code, can write. Actions are pinned by commit and
+the Rust version is pinned in the workflow.
 
 **Every user-facing string is written at its call site as `tx("English", "Türkçe")`.**
 The language follows the Windows display language unless the `language` setting says otherwise.
@@ -101,12 +108,16 @@ top of the taskbar where it was hard to tell apart from the screenshot.
 ## Releasing
 
 1. Set `version` in `Cargo.toml` and add a section to `CHANGELOG.md`.
-2. Run `.\build.ps1`. It writes `dist\SnapMark.exe`.
-3. Commit and push, then create the GitHub release `vX.Y.Z` with `dist\SnapMark.exe` attached.
+2. Run `cargo update --workspace` to put the new version in `Cargo.lock` (the build uses `--locked`),
+   then `.\build.ps1`, which writes `dist\SnapMark.exe`, and test the exe.
+3. Commit and push. Optionally run the Release workflow by hand first: it builds without publishing.
+4. Push the tag `vX.Y.Z`. The workflow checks it against the `Cargo.toml` version, builds, attests and
+   creates a draft release.
+5. Download the exe from the draft, scan it, run `gh attestation verify` on it, then publish the draft.
+   Do not replace the attached exe with a local build; it would fail verification.
 
 A running SnapMark locks `dist\SnapMark.exe`; rename the running file first (Windows allows renaming
-a running exe) or exit it from the tray. Release tags are created on GitHub, so run
-`git fetch --tags` before checking one out locally.
+a running exe), exit it from the tray, or build elsewhere with `.\build.ps1 -OutDir <folder>`.
 
 ## Testing
 
@@ -132,7 +143,9 @@ conflict handling, and language switching.
   the cause is unknown.
 - The `ss` skill assumes the default save folder; a changed `save_dir` has to be passed to
   `install.ps1 -SaveDir`.
-- The exe is unsigned, so SmartScreen warns on first run. It also has no version resource, so the
-  version does not show in the file's properties.
+- The exe is unsigned, so SmartScreen warns on first run. SignPath Foundation signs open source
+  projects for free, but requires "a certain verifiable reputation", an application by the owner, and
+  its attribution line under "Code signing policy" in the README. The signing step goes between the
+  build and the attestation in the release workflow.
 - Only the two global shortcuts and the capture-screen shortcuts are configurable; Esc, Enter, the
   arrow keys and the mouse wheel are fixed.
