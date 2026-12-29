@@ -4,7 +4,7 @@ The version number comes from the `version` field in `Cargo.toml`. It is shown o
 the tray menu, in the tray tooltip and in the Shortcuts window. Each version is published on GitHub
 under a `vX.Y.Z` tag.
 
-## Unreleased
+## 0.4.0
 
 - Releases are built by GitHub Actions and carry a build attestation, so anyone can check that the exe
   comes from this source. See "Security and verification" in the README.
